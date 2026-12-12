@@ -16,9 +16,15 @@
  * Maria Sibylla Merian (Raupe, Puppe, Falter — Verwandlung, die zweite
  * Säule bekommt eine Hand), die Wiener Secession (Gold und Schwarz,
  * Quadrate, die strengste Marke im Pool) und Escher (das G aus Kacheln,
- * am Ende werden Vögel daraus). Zwölf geht durch drei.
+ * am Ende werden Vögel daraus). Zwölf geht durch drei. Seit 12.12.2026
+ * siebzehn: Mosaik (aus vielen Steinen ein Wort, das Fotomosaik-Leitbild),
+ * Kintsugi (gesprungen, mit Gold gekittet, der Fehler bleibt sichtbar),
+ * Leonardos Skizzenbuch (Wirbel, Flügel, Zirkel: Denken, während es
+ * passiert), van Gogh (Sternennacht) und Delaunay (Farbkreise). Die
+ * Teilung durch drei ist mit dem Reigen ohnehin hinfällig (Andreas:
+ * „wir nehmen alle“).
  */
-export const WORTMARKEN = ["klee", "sumie", "aquarell", "aether", "buntglas", "miniatur", "scherenschnitt", "klint", "hokusai", "merian", "secession", "escher"];
+export const WORTMARKEN = ["klee", "sumie", "aquarell", "aether", "buntglas", "miniatur", "scherenschnitt", "klint", "hokusai", "merian", "secession", "escher", "mosaik", "kintsugi", "leonardo", "vangogh", "delaunay"];
 
 import { reigen, reigenTabelle, tagNummer, SALZ_WORTMARKE } from "./reigen.mjs";
 

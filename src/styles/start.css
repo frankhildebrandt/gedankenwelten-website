@@ -62,6 +62,12 @@
 .wortmarke__bild[data-stil="hokusai"]  { height: 5.45rem; }
 .wortmarke:has([data-stil="klint"])    { height: 5.2rem; }
 .wortmarke:has([data-stil="hokusai"])  { height: 5.45rem; }
+/* Leonardo trägt die Studien unter dem Wort, braucht also Höhe wie Hokusai.
+   Kintsugi ist fast nur Schrift (8,5 : 1) und stünde in der Normhöhe zu groß
+   und auf dem Telefon über den Rand; Delaunay (7,4 : 1) nur dort. */
+.wortmarke__bild[data-stil="leonardo"] { height: 5.45rem; }
+.wortmarke:has([data-stil="leonardo"]) { height: 5.45rem; }
+.wortmarke__bild[data-stil="kintsugi"] { height: 3.3rem; }
 
 /* Die Marke fliegt in die Kopfleiste (leser.js): Beim Scrollen wandert das
    Bild nach oben, schrumpft auf das Wort in der Kopfleiste und geht dort in
@@ -346,6 +352,9 @@
   .start__kopf .wortmarke:has([data-stil="klint"])    { height: 7.8rem; }
   .start__kopf .wortmarke__bild[data-stil="hokusai"],
   .start__kopf .wortmarke:has([data-stil="hokusai"])  { height: 8.2rem; }
+  .start__kopf .wortmarke__bild[data-stil="leonardo"],
+  .start__kopf .wortmarke:has([data-stil="leonardo"]) { height: 8.2rem; }
+  .start__kopf .wortmarke__bild[data-stil="kintsugi"] { height: 5rem; }
   .start__spruch {
     grid-column: 1; grid-row: 1; justify-self: start; align-self: end;
     max-width: 16rem; margin: 0; padding-bottom: .6rem;
@@ -771,6 +780,10 @@
   .wortmarke__bild[data-stil="hokusai"]  { height: 3.85rem; }
   .wortmarke:has([data-stil="klint"])    { height: 3.7rem; }
   .wortmarke:has([data-stil="hokusai"])  { height: 3.85rem; }
+  .wortmarke__bild[data-stil="leonardo"] { height: 3.85rem; }
+  .wortmarke:has([data-stil="leonardo"]) { height: 3.85rem; }
+  .wortmarke__bild[data-stil="kintsugi"] { height: 2.35rem; }
+  .wortmarke__bild[data-stil="delaunay"] { height: 2.75rem; }
   /* Auf dem Telefon nur die Marke, dann gleich das Suchfeld (09.11.2026,
      Andreas): Spruch und Satz waren ein halber Schirm vor dem Eingang. Wer
      wissen will, wie die Notes entstehen, findet es unten im Fuß. */
