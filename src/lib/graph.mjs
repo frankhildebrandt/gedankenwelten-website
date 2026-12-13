@@ -169,6 +169,52 @@ function zweiteilen(titel) {
 const kurz = (s, n) => (s && s.length > n ? s.slice(0, n - 1).replace(/\s\S*$/, "") + "…" : s);
 
 /**
+ * Die Verwandtschaft einer Karte im Feld — anders gewichtet als der Stern.
+ *
+ * Im Sternbild bekommt die bloß geteilte Quelle ihren Platz zuerst, damit
+ * die unentdeckte Nähe sichtbar bleibt. Im Feld kehrte das „verwandt" um
+ * (13.12.2026, Andreas: „so ist verwandt nicht so mächtig, wie es sein
+ * sollte"): Bei Göpel nahmen zehn Quellen-Nachbarn — „CNN", „EZB",
+ * „Verlag", „§ 23 EStG" — die Plätze, und von zwölf gegenseitig verlinkten
+ * Notes blieben vier; Linartas, Herrmann, Truger fielen heraus. Hier gilt:
+ * Was wir geschrieben haben, zuerst. Die Quelle darf ergänzen, auf einer
+ * kleinen Reserve und nur ab einem Gewicht, das mehr ist als eine
+ * Allerweltsadresse (eine seltene Studie zwischen zwei Notes liegt bei
+ * ~0,6; „Verlag" oder ein Paragraf bei ~0,3).
+ *
+ * @param {string}   id       Note-Kennung
+ * @param {object}   opt
+ * @param {number}   opt.kappe    Höchstzahl Nachbarn
+ * @param {number}   opt.reserve  Plätze, die Quellen-Funde höchstens bekommen, wenn Links den Rest füllen
+ * @param {number}   opt.mindest  Mindestgewicht eines Quellen-Funds
+ * @param {(id:string)=>boolean} opt.zaehlt  Nur Nachbarn, die im Feld eine Karte haben
+ * @returns {string[]} Kennungen, stärkste zuerst
+ */
+export function verwandteFuer(id, { kappe = 14, reserve = 3, mindest = 0.5, zaehlt = () => true } = {}) {
+  const g = ladeGraph();
+  if (!g.knoten.has(id) || g.katalog.has(id)) return [];
+  const raus = g.hinaus.get(id) ?? new Set();
+  const rein = g.herein.get(id) ?? new Set();
+  const quellen = g.quellNachbarn.get(id) ?? new Map();
+  const qgewicht = (nid) => (quellen.get(nid) ?? []).reduce((s, x) => s + x.gewicht, 0);
+
+  const verlinkt = [...new Set([...raus, ...rein])]
+    .filter((nid) => nid !== id && !g.katalog.has(nid) && zaehlt(nid))
+    .map((nid) => ({ nid, rang: (raus.has(nid) && rein.has(nid) ? 3 : 2) + Math.min(qgewicht(nid), 1.4) }))
+    .sort((a, b) => b.rang - a.rang);
+  const funde = [...quellen.keys()]
+    .filter((nid) => !raus.has(nid) && !rein.has(nid) && !g.katalog.has(nid) && zaehlt(nid))
+    .map((nid) => ({ nid, rang: qgewicht(nid) }))
+    .filter((x) => x.rang >= mindest)
+    .sort((a, b) => b.rang - a.rang);
+
+  // Links nehmen alles bis auf die Reserve; was sie frei lassen, füllen Funde.
+  const links = verlinkt.slice(0, Math.max(kappe - Math.min(reserve, funde.length), 0));
+  const fund = funde.slice(0, kappe - links.length);
+  return [...links, ...fund].map((x) => x.nid);
+}
+
+/**
  * Das Sternbild um eine Note: ihre Nachbarn und — entscheidend für die
  * Gestalt — die Kanten, die zwischen den Nachbarn laufen. Ohne die wäre es
  * ein Fächer; mit ihnen sieht man, welche Nachbarn zusammengehören.

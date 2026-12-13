@@ -20,7 +20,7 @@ import "../styles/stern.css";
 import "../styles/start.css";
 import { alleFaeden, alleWege } from "../lib/faden.mjs";
 import { ladeIndex, rubrikBild } from "../lib/notizen.mjs";
-import { ladeGraph, sternFuer } from "../lib/graph.mjs";
+import { ladeGraph, verwandteFuer } from "../lib/graph.mjs";
 import { alleRubriken, themenwolke, gefragteMenschen, RUBRIKEN_INFO } from "../lib/rubriken.mjs";
 import { wiederkehrDieserWoche, gefundenDieserWoche, meistgelesen, zufallsdenker, zufallsfund,
          aussenweltDieserWoche, claudesWahl } from "../lib/wiederkehr.mjs";
@@ -151,14 +151,12 @@ const zeilen = [
 const zeileNach = new Map(WIEDERKEHR_NACH.map((n, i) => [n, zeilen[i]]).filter(([, z]) => z.length));
 
 const platz = new Map(feld.map((n, i) => [n.id, i]));
-const nachbarschaft = feld.map((n) => {
-  const stern = sternFuer(n.id, 14);
-  if (!stern) return [];
-  return stern.nodes
-    .filter((k) => !k.mitte)
-    .map((k) => platz.get(k.id))
-    .filter((i) => i !== undefined);
-});
+/* Nicht mehr der Stern (13.12.2026): Der gab geteilten Fußnoten den
+   Vorrang vor geschriebenen Links, und Viten nahmen Plätze ein, die danach
+   leer blieben. → `verwandteFuer` in graph.mjs. */
+const nachbarschaft = feld.map((n) =>
+  verwandteFuer(n.id, { kappe: 14, zaehlt: (id) => platz.has(id) })
+    .map((id) => platz.get(id)));
 
 /* ── Das Sieb ──
    Was eine Karte außer Titel und Teaser (die stehen ohnehin im Dokument)
