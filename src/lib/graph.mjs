@@ -169,49 +169,104 @@ function zweiteilen(titel) {
 const kurz = (s, n) => (s && s.length > n ? s.slice(0, n - 1).replace(/\s\S*$/, "") + "…" : s);
 
 /**
- * Die Verwandtschaft einer Karte im Feld — anders gewichtet als der Stern.
+ * Die Verwandtschaft einer Karte im Feld — anders gedacht als der Stern.
  *
- * Im Sternbild bekommt die bloß geteilte Quelle ihren Platz zuerst, damit
- * die unentdeckte Nähe sichtbar bleibt. Im Feld kehrte das „verwandt" um
- * (13.12.2026, Andreas: „so ist verwandt nicht so mächtig, wie es sein
- * sollte"): Bei Göpel nahmen zehn Quellen-Nachbarn — „CNN", „EZB",
- * „Verlag", „§ 23 EStG" — die Plätze, und von zwölf gegenseitig verlinkten
- * Notes blieben vier; Linartas, Herrmann, Truger fielen heraus. Hier gilt:
- * Was wir geschrieben haben, zuerst. Die Quelle darf ergänzen, auf einer
- * kleinen Reserve und nur ab einem Gewicht, das mehr ist als eine
- * Allerweltsadresse (eine seltene Studie zwischen zwei Notes liegt bei
- * ~0,6; „Verlag" oder ein Paragraf bei ~0,3).
+ * Die Frage ist die des Lesers (13.12.2026, Andreas): „Stell dir vor, du
+ * bist ein User und siehst bei der Note ‚verwandt'. Wovon würdest du
+ * ausgehen, zu finden?" — Mehr zu diesem Thema, und mehr von dieser
+ * Stimme. Das Thema, für das man sich interessiert, macht ein Angebot,
+ * was man hier noch lesen kann.
+ *
+ * Vorher lief das Feld über `sternFuer`, und dort bekommt die bloß geteilte
+ * Quelle ihren Platz zuerst. Bei Göpel nahmen so „CNN", „EZB", „Verlag"
+ * zehn der vierzehn Plätze; Linartas, Herrmann, Truger fielen heraus,
+ * obwohl beide Seiten aufeinander verweisen. Jetzt drei Signale:
+ *
+ *  1. Geschriebene Links — gegenseitig vor einseitig.
+ *  2. Dieselbe Stimme — die anderen Notes einer Person, deren Vita die Note
+ *     verlinkt und deren Nachname im Titelkopf beider Notes steht
+ *     („Maja Göpel — …", „Pörksen und Göpel — …").
+ *  3. Dasselbe Thema — gemeinsame Tags, seltene schwerer als häufige
+ *     (`soziale-ungleichheit` sagt mehr als `demokratie`), dazu geteilte
+ *     Studien, Bücher, Gesetze, Videos. Presseartikel und Wikipedia zählen
+ *     nicht: Dass zwei Notes beide CNN zitieren, verbindet sie nicht.
+ *
+ * Links und Stimme sind immer zugelassen, das Thema ab einer Mindestnähe.
+ * Hat eine Note mehr Links als Plätze, behält das Thema eine kleine Reserve
+ * — sonst sähe man nie, was noch niemand verlinkt hat.
  *
  * @param {string}   id       Note-Kennung
  * @param {object}   opt
  * @param {number}   opt.kappe    Höchstzahl Nachbarn
- * @param {number}   opt.reserve  Plätze, die Quellen-Funde höchstens bekommen, wenn Links den Rest füllen
- * @param {number}   opt.mindest  Mindestgewicht eines Quellen-Funds
+ * @param {number}   opt.reserve  Plätze, die Themen-Funde mindestens behalten
  * @param {(id:string)=>boolean} opt.zaehlt  Nur Nachbarn, die im Feld eine Karte haben
- * @returns {string[]} Kennungen, stärkste zuerst
+ * @returns {string[]} Kennungen, nächste zuerst
  */
-export function verwandteFuer(id, { kappe = 14, reserve = 3, mindest = 0.5, zaehlt = () => true } = {}) {
+const TYP_TAGS = /^(zeitgeist|denker|denker-vita|geistesblitz|panorama|gedanke|kultur|spur|luc|claude|gespräch|kalender|satire|meta|index|year-\d{4})$/;
+const QUELLE_TRAEGT = new Set(["study", "book", "official-data", "video", "podcast"]);
+const THEMA_MINDEST = 7;   // Tag-Nähe; bei Göpel: Weber 12, Rehm 11, Butterwegge 8 — „Wahl in Spanien" 5 ohne die Jahres-Tags
+let tagGewicht = null;
+
+function tagNaehe(g, a, b) {
+  if (!tagGewicht) {
+    const feld = [...g.knoten.values()].filter((n) => n.rubrik !== "DenkerVita" && !g.katalog.has(n.id));
+    const df = new Map();
+    for (const n of feld) for (const t of new Set(n.tags)) if (!TYP_TAGS.test(t)) df.set(t, (df.get(t) ?? 0) + 1);
+    tagGewicht = new Map([...df].map(([t, c]) => [t, Math.log(feld.length / c)]));
+  }
+  const tb = new Set(b.tags);
+  let s = 0;
+  for (const t of new Set(a.tags)) if (tb.has(t)) s += tagGewicht.get(t) ?? 0;
+  return s;
+}
+
+const kopfVon = (n) => zweiteilen(n.titel ?? "").kopf.normalize("NFC");
+const nachname = (vita) => (vita.titel ?? "").replace(/\s*—\s*DenkerVita\s*$/i, "").trim().split(/\s+/).pop()?.normalize("NFC");
+
+export function verwandteFuer(id, { kappe = 24, reserve = 4, zaehlt = () => true } = {}) {
   const g = ladeGraph();
-  if (!g.knoten.has(id) || g.katalog.has(id)) return [];
+  const selbst = g.knoten.get(id);
+  if (!selbst || g.katalog.has(id)) return [];
   const raus = g.hinaus.get(id) ?? new Set();
   const rein = g.herein.get(id) ?? new Set();
   const quellen = g.quellNachbarn.get(id) ?? new Map();
-  const qgewicht = (nid) => (quellen.get(nid) ?? []).reduce((s, x) => s + x.gewicht, 0);
+  const quellNaehe = (nid) => Math.min((quellen.get(nid) ?? [])
+    .filter((q) => QUELLE_TRAEGT.has(q.art)).reduce((s, q) => s + q.gewicht, 0), 1.4);
 
-  const verlinkt = [...new Set([...raus, ...rein])]
-    .filter((nid) => nid !== id && !g.katalog.has(nid) && zaehlt(nid))
-    .map((nid) => ({ nid, rang: (raus.has(nid) && rein.has(nid) ? 3 : 2) + Math.min(qgewicht(nid), 1.4) }))
-    .sort((a, b) => b.rang - a.rang);
-  const funde = [...quellen.keys()]
-    .filter((nid) => !raus.has(nid) && !rein.has(nid) && !g.katalog.has(nid) && zaehlt(nid))
-    .map((nid) => ({ nid, rang: qgewicht(nid) }))
-    .filter((x) => x.rang >= mindest)
-    .sort((a, b) => b.rang - a.rang);
+  // Dieselbe Stimme: Viten, die diese Note verlinkt und deren Nachname im eigenen Titelkopf steht.
+  const kopf = kopfVon(selbst);
+  const stimme = new Set();
+  for (const v of raus) {
+    const vita = g.knoten.get(v);
+    if (vita?.rubrik !== "DenkerVita") continue;
+    const name = nachname(vita);
+    if (!name || name.length < 3 || !kopf.includes(name)) continue;
+    for (const nid of g.herein.get(v) ?? []) {
+      const n = g.knoten.get(nid);
+      if (n && nid !== id && kopfVon(n).includes(name)) stimme.add(nid);
+    }
+  }
 
-  // Links nehmen alles bis auf die Reserve; was sie frei lassen, füllen Funde.
-  const links = verlinkt.slice(0, Math.max(kappe - Math.min(reserve, funde.length), 0));
-  const fund = funde.slice(0, kappe - links.length);
-  return [...links, ...fund].map((x) => x.nid);
+  const kandidaten = [];
+  for (const n of g.knoten.values()) {
+    const nid = n.id;
+    if (nid === id || g.katalog.has(nid) || !zaehlt(nid)) continue;
+    const link = raus.has(nid) && rein.has(nid) ? 6 : raus.has(nid) || rein.has(nid) ? 4 : 0;
+    const voice = stimme.has(nid) ? 4 : 0;
+    const tags = tagNaehe(g, selbst, n);
+    const q = quellNaehe(nid);
+    const thema = tags >= THEMA_MINDEST || q >= 0.5;
+    if (!link && !voice && !thema) continue;
+    kandidaten.push({ nid, geschrieben: !!(link || voice), rang: link + voice + tags / 4 + q * 2 });
+  }
+  kandidaten.sort((a, b) => b.rang - a.rang);
+
+  const geschrieben = kandidaten.filter((x) => x.geschrieben);
+  const thema = kandidaten.filter((x) => !x.geschrieben);
+  const vorn = geschrieben.slice(0, Math.max(kappe - Math.min(reserve, thema.length), 0));
+  return [...vorn, ...thema.slice(0, kappe - vorn.length)]
+    .sort((a, b) => b.rang - a.rang)
+    .map((x) => x.nid);
 }
 
 /**

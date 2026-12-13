@@ -155,7 +155,7 @@ const platz = new Map(feld.map((n, i) => [n.id, i]));
    Vorrang vor geschriebenen Links, und Viten nahmen Plätze ein, die danach
    leer blieben. → `verwandteFuer` in graph.mjs. */
 const nachbarschaft = feld.map((n) =>
-  verwandteFuer(n.id, { kappe: 14, zaehlt: (id) => platz.has(id) })
+  verwandteFuer(n.id, { kappe: 24, zaehlt: (id) => platz.has(id) })
     .map((id) => platz.get(id)));
 
 /* ── Das Sieb ──
