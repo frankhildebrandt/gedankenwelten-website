@@ -64,7 +64,7 @@ weiterhin ohne Mausfang.
 `npm run dev` und `npm run build` erzeugen die slop3.js-Texturen und das Browsermodul
 vor dem Start. Nach Änderungen an `src/raum/` während der Entwicklung reicht
 `npm run raum` und ein Neuladen. `npm run check:raum` prüft die TypeScript-Integration,
-`npm run test:raum` prüft Bewegung und Sonnenstand.
+`npm run test:raum` prüft Bewegung, Sonnenstand und die Geometrie der Türrahmen.
 
 Die Wanduhr über dem Eingang und der Himmel folgen der lokalen Gerätezeit.
 Die Sonnenbahn orientiert sich an 50° nördlicher Breite und ist für den Blick
@@ -85,3 +85,11 @@ ein Shader die Raumhülle mit Wandfarbe und Boden des Ziels. So bleibt die Zahl 
 gleichzeitig geladenen Bilder begrenzt. Die gewölbten Oberlichter und die Ringe der
 Kuppel teilen sich je Raumtyp eine Geometrie. Der Kalkputz wird mit
 `slop3.js/materials/tile-noise` einmal für alle Säle erzeugt.
+
+Die Tapeten kombinieren ein gewebtes Damastmuster mit der Farbe der Rubrik.
+Der Notizpfad und die Position der Tür bestimmen die Stuckvariante. Alle Säle
+teilen sich sechs Rahmenformen, drei Ornamente mit und ohne Goldakzent.
+Stuck und Türlaibungen teilen sich eine prozedurale Textur für Kalkadern,
+Körnung und Poren. Die Goldleisten reflektieren das Licht abhängig vom Blickwinkel.
+Die Eichenmaserung der Bänke entsteht beim Build mit dem `oak`-Preset aus
+`slop3.js/materials/presets`.

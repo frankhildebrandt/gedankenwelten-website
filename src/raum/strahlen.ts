@@ -26,20 +26,20 @@ export const fragmentShader = /* glsl */ `
   uniform float kachel;
   uniform bool spiegeln;
 
-  // Intersect the ray segment between the lower and upper faces of a seat.
+  // Intersect the ray segment between the wooden apron and the top of the seat.
   bool sitz(vec3 richtung, vec3 b) {
     if (b.z == 0.) return false;
     vec2 v = richtung.xz / richtung.y;
     vec2 p = ort.xz - b.xy;
     if (b.z < 0.) {
-      vec2 q = p + v * clamp(-dot(p, v) / max(dot(v,v), .000001), .37, .51);
+      vec2 q = p + v * clamp(-dot(p, v) / max(dot(v,v), .000001), 0., .51);
       return dot(q,q) < b.z*b.z;
     }
     vec2 rand = vec2(b.z, .425);
     vec2 inv = 1. / mix(v, vec2(.00001), lessThan(abs(v), vec2(.00001)));
     vec2 a = (-rand - p) * inv, c = (rand - p) * inv;
     vec2 lo = min(a,c), hi = max(a,c);
-    return max(.37, max(lo.x,lo.y)) <= min(.51, min(hi.x,hi.y));
+    return max(.265, max(lo.x,lo.y)) <= min(.51, min(hi.x,hi.y));
   }
 
   // Trace one reflection against the convex room, including objects outside the camera frustum.

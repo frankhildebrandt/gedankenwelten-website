@@ -1,6 +1,5 @@
-import {
-  BoxGeometry, BufferGeometry, Color, Float32BufferAttribute, Path, TorusGeometry,
-} from "three";
+import { Path, TorusGeometry } from "three";
+import { Profile } from "./profile.ts";
 
 export const fenster = {
   licht: { breite: 11.88, laenge: 11.88, felder: 8, boegen: 8, stich: 1.85 },
@@ -18,34 +17,6 @@ export function ausschnitt({ breite, laenge }: Fenster) {
   loch.lineTo(x, -z);
   loch.closePath();
   return loch;
-}
-
-/** Bake all mouldings and ribs into one shared, vertex-coloured mesh per room shape. */
-class Profile {
-  private position: number[] = [];
-  private farbe: number[] = [];
-
-  add(geo: BufferGeometry, ton: number) {
-    const { position, normal } = geo.attributes;
-    const c = new Color(ton);
-    for (const i of geo.index!.array) {
-      const licht = 1 + .16 * normal.getY(i) + .12 * normal.getX(i) - .08 * normal.getZ(i);
-      this.position.push(position.getX(i), position.getY(i), position.getZ(i));
-      this.farbe.push(c.r * licht, c.g * licht, c.b * licht);
-    }
-    geo.dispose();
-  }
-
-  balken(x: number, y: number, z: number, b: number, h: number, l: number, ton: number, winkel = 0) {
-    this.add(new BoxGeometry(b, h, l).rotateZ(winkel).translate(x, y, z), ton);
-  }
-
-  geometrie() {
-    const geo = new BufferGeometry();
-    geo.setAttribute("position", new Float32BufferAttribute(this.position, 3));
-    geo.setAttribute("color", new Float32BufferAttribute(this.farbe, 3));
-    return geo;
-  }
 }
 
 /** Recessed plaster surround, brass trim and a shallow barrel vault on bronze ribs. */

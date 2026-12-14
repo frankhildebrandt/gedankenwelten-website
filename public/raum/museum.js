@@ -41,7 +41,6 @@ const WANDFARBE = {
 
 const T = 0.7;                // Wandstärke
 const DW = 3.0, DH = 5.4;     // Tür: Breite, Scheitel (Rundbogen) — überall gleich, damit die Durchgänge aufeinanderpassen
-const SOCKEL = 0.16;
 const AUGE = 1.65;
 const BILD_A = 2.4;           // Bildformat (Banner 1200×500)
 const RAHMEN = 0.09;
@@ -110,20 +109,15 @@ scene.background = DUNKEL;
 /* Der Himmel: nur durch Oberlicht, Lichtband und Kuppelauge zu sehen (→ himmel.ts, Bausteine aus slop3.js). */
 const version = new URL(import.meta.url).search;
 const {
-  baueHimmel, Boeden, Schritte, Blick, richtungen, Durchblick, portalId, tuerMaske,
-  fenster, ausschnitt, oberlicht, okulus, kalk, kassette, staub, staubKoerner,
+  baueHimmel, Bankholz, Boeden, stil, tapete, tuerrahmen, rahmenSchatten,
+  Schritte, Blick, richtungen, Durchblick, portalId, tuerMaske,
+  fenster, ausschnitt, oberlicht, okulus, kalk, kassette, staub, staubKoerner, stuckMaterial, stuckTextur,
 } = await import("./bau/technik.js" + version);
 const himmel = baueHimmel();
+const eiche = new Bankholz(ANISO, version);
+const stuck = stuckTextur(ANISO);
 const staubGeometrie = staubKoerner();
 const boeden = new Boeden(ANISO, version, himmel.sonne.position);
-addEventListener("pagehide", (ev) => {
-  if (ev.persisted) return;
-  boeden.dispose();
-  staubGeometrie.dispose();
-  himmel.zifferblatt.dispose();
-  himmel.mesh.geometry.dispose();
-  himmel.mesh.material.dispose();
-});
 scene.add(himmel.mesh, himmel.sonne, himmel.umgebung);
 /* Hochkant (Telefon) braucht ein weiteres Blickfeld, sonst sieht man vom Saal nur ein Bild. */
 const blickfeld = () => innerWidth / innerHeight < 1 ? 78 : 64;
@@ -232,33 +226,12 @@ function leinwand(w, h, malen) {
   t.colorSpace = THREE.SRGBColorSpace; t.anisotropy = ANISO;
   return t;
 }
-function koerner(g, w, h, menge, alpha) {
-  for (let n = 0; n < menge; n++) {
-    g.fillStyle = Math.random() < .5 ? `rgba(0,0,0,${alpha * Math.random()})` : `rgba(255,255,255,${alpha * Math.random()})`;
-    g.fillRect(Math.random() * w, Math.random() * h, 1 + Math.random() * 2, 1 + Math.random() * 2);
-  }
-}
 const wandTexturen = new Map();
 function wandTextur(rubrik, H, gesims) {
   const key = `${rubrik}|${H}|${gesims}`;
   if (wandTexturen.has(key)) return wandTexturen.get(key);
-  const basis = new THREE.Color(WANDFARBE[rubrik] ?? "#6b655c");
-  const ton = (f) => "#" + basis.clone().multiplyScalar(f).getHexString();
-  const t = leinwand(256, 1024, (g, w, h) => {      // 4 m breit, eine Wandhöhe hoch
-    const py = (y) => (1 - y / H) * h;
-    let v = g.createLinearGradient(0, py(H), 0, py(gesims));
-    v.addColorStop(0, "#f6f1e9"); v.addColorStop(1, "#ddd6ca");
-    g.fillStyle = v; g.fillRect(0, 0, w, py(gesims));
-    v = g.createLinearGradient(0, py(gesims), 0, py(SOCKEL));
-    v.addColorStop(0, ton(1.08)); v.addColorStop(.55, ton(1)); v.addColorStop(1, ton(.8));
-    g.fillStyle = v; g.fillRect(0, py(gesims), w, py(SOCKEL) - py(gesims));
-    g.fillStyle = "#2f2a25"; g.fillRect(0, py(SOCKEL), w, h - py(SOCKEL));
-    g.fillStyle = "rgba(255,255,255,.07)"; g.fillRect(0, py(SOCKEL) - 1, w, 1);
-    v = g.createLinearGradient(0, py(SOCKEL), 0, py(1.2));
-    v.addColorStop(0, "rgba(20,14,8,.16)"); v.addColorStop(1, "rgba(20,14,8,0)");
-    g.fillStyle = v; g.fillRect(0, py(1.2), w, py(SOCKEL) - py(1.2));
-    koerner(g, w, h, 9000, .05);
-  });
+  const farbe = WANDFARBE[rubrik] ?? "#6b655c";
+  const t = leinwand(512, Math.round(H * 128), (g, w, h) => tapete(g, w, h, farbe, H, gesims, stil(key)));
   t.wrapS = THREE.RepeatWrapping;
   t.repeat.set(1 / 4, 1 / H);
   wandTexturen.set(key, t);
@@ -470,12 +443,13 @@ const TUERFLAECHE = (() => {
   return new THREE.ShapeGeometry(f, 28);
 })();
 const SCHWELLE = new THREE.PlaneGeometry(DW, T).rotateX(-Math.PI / 2);   // Steinschwelle in der Wandstärke
-const BOGENBAND = (() => {   // die Archivolte um eine Rundbogentür: ein Band, als ein Umriss
-  const i = DW / 2, a = i + .2, f = new THREE.Shape();
-  f.moveTo(-a, 0); f.lineTo(-a, BOGEN); f.absarc(0, BOGEN, a, Math.PI, 0, true); f.lineTo(a, 0);
-  f.lineTo(i, 0); f.lineTo(i, BOGEN); f.absarc(0, BOGEN, i, 0, Math.PI, false); f.lineTo(-i, 0);
-  return new THREE.ExtrudeGeometry(f, { depth: .06, bevelEnabled: false, curveSegments: 28 });
-})();
+const RAHMENSCHATTEN = rahmenSchatten(DW, DH);
+const rahmenFormen = new Map();
+function rahmenForm(art, gold) {
+  const key = art + (gold ? 3 : 0);
+  if (!rahmenFormen.has(key)) rahmenFormen.set(key, tuerrahmen(DW, DH, art, gold));
+  return rahmenFormen.get(key);
+}
 const raumFormen = new Map();
 function raumForm(name) {
   if (raumFormen.has(name)) return raumFormen.get(name);
@@ -601,11 +575,13 @@ function baueSaal(i, von) {
     return m;
   };
   const wandMat = bauMaterial({ map: wandTextur(r, H, typ.gesims) });
-  const laibungMat = mat(new THREE.MeshLambertMaterial({ color: new THREE.Color(WANDFARBE[r] ?? "#6b655c").lerp(new THREE.Color("#d9d2c6"), .35) }));
+  const laibungMat = mat(stuckMaterial(stuck, himmel.farbton, himmel.sonne.position, true));
   const stuckMat = mat(new THREE.MeshLambertMaterial({ color: 0xe9e3d8 }));
   const rahmenMat = mat(new THREE.MeshLambertMaterial({ color: 0x3a3029 }));
   const glanzMat = mat(new THREE.MeshBasicMaterial({ map: GLANZ, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: .2 }));
   const steinMat = mat(new THREE.MeshLambertMaterial({ color: 0x9a9084 }));
+  const saumMat = mat(new THREE.MeshBasicMaterial({ vertexColors: true, transparent: true, depthWrite: false }));
+  const zierMat = mat(stuckMaterial(stuck, himmel.farbton, himmel.sonne.position));
   const goldMat = mat(new THREE.MeshLambertMaterial({ color: 0xc29a52, emissive: 0x3a2a10 }));
 
   const formen = raumForm(typName);
@@ -716,40 +692,54 @@ function baueSaal(i, von) {
     const tuer = { ...t, F, Finv: F.clone().invert(), portal, durch, k: saal.tueren.length + 1 };
     portal.userData.tuer = tuer;
     saal.tueren.push(tuer); saal.klickbar.push(portal);
+    const platz = typ.tueren.findIndex(([wand, x]) => wand === t.wand && x === t.o);
+    const art = (stil(K[i].u) + platz + 1) % 3;
+    const bogen = new THREE.Mesh(rahmenForm(art, t.zufall), zierMat);
+    const saum = new THREE.Mesh(RAHMENSCHATTEN, saumMat);
+    bogen.position.x = saum.position.x = t.o;
+    o.add(bogen, saum);
+    if (!typ.supra) continue;
+    const b = Math.min(2.5, (typ.gesims - DH - .83) * BILD_A), h = b / BILD_A;
+    const y = DH + .51 + h / 2;
     if (t.zufall) {
-      // die Tür ins Ungewisse: ein schmaler Goldbogen, darüber ein Rahmen ohne Bild
-      const bogen = new THREE.Mesh(BOGENBAND, goldMat); bogen.position.set(t.o, 0, 0);
-      o.add(bogen);
-      if (!typ.supra) continue;
-      const b = 2.5, h = b / BILD_A, y = DH + .32 + h / 2 + .06;
       for (const [sx, sy, x, yy] of [[b + 2 * RAHMEN, RAHMEN, 0, (h + RAHMEN) / 2], [b + 2 * RAHMEN, RAHMEN, 0, -(h + RAHMEN) / 2],
                                      [RAHMEN, h, -(b + RAHMEN) / 2, 0], [RAHMEN, h, (b + RAHMEN) / 2, 0]]) {
         const leiste = new THREE.Mesh(KISTE, goldMat); leiste.scale.set(sx, sy, .08); leiste.position.set(t.o + x, y + yy, .04);
         o.add(leiste);
       }
-    } else if (typ.supra) bildAn(t.wand, t.ziel, "supra", t.o, DH + .32 + 1.04 / 2 + .06, 2.5);
+    } else bildAn(t.wand, t.ziel, "supra", t.o, y, b);
   }
   for (const w of p.bilder) bildAn(w.wand, w.ziel, "wand", w.o, 2.05, w.b);
 
   // Bänke mit Blick auf das große Bild — in der Rotunde eine runde in der Mitte
-  const holz = mat(new THREE.MeshLambertMaterial({ color: 0x2c231d })), leder = mat(new THREE.MeshLambertMaterial({ color: 0x4b3a2e }));
+  const holz = mat(new THREE.MeshLambertMaterial({ map: eiche.textur })), leder = mat(new THREE.MeshLambertMaterial({ color: 0x4b3a2e }));
   saal.leder = leder;
   for (const [x, z, b] of typ.baenke ?? []) {
     const bank = new THREE.Group(); bank.position.set(x, 0, z);
-    const sitz = new THREE.Mesh(KISTE, leder); sitz.scale.set(b, .14, .85); sitz.position.y = .44;
+    const sitz = new THREE.Mesh(KISTE, leder); sitz.scale.set(b - .09, .115, .77); sitz.position.y = .4525;
     sitz.userData.bank = { x, z };
     bank.add(sitz); saal.klickbar.push(sitz);
-    for (const fx of [-(b / 2 - .18), b / 2 - .18]) { const f = new THREE.Mesh(KISTE, holz); f.scale.set(.12, .37, .72); f.position.set(fx, .185, 0); bank.add(f); }
+    const zarge = new THREE.Mesh(eiche.form(b), holz);
+    zarge.position.y = .33;
+    zarge.userData.bank = sitz.userData.bank;
+    bank.add(zarge); saal.klickbar.push(zarge);
+    for (const fx of [-(b / 2 - .18), b / 2 - .18]) {
+      const fuss = new THREE.Mesh(KISTE, holz);
+      fuss.scale.set(.14, .265, .72);
+      fuss.position.set(fx, .1325, 0);
+      bank.add(fuss);
+    }
     g.add(bank);
     saal.hindernisse.push({ x0: x - b / 2, x1: x + b / 2, z0: z - .43, z1: z + .43 });
   }
   if (typ.rundbank) {
     const rb = typ.rundbank;
-    const sitz = new THREE.Mesh(new THREE.CylinderGeometry(rb, rb, .14, 48), leder); sitz.position.y = .44;
-    const fuss = new THREE.Mesh(new THREE.CylinderGeometry(rb - .25, rb - .2, .37, 48), holz); fuss.position.y = .185;
-    sitz.userData.eigen = fuss.userData.eigen = true;
+    const sitz = new THREE.Mesh(new THREE.CylinderGeometry(rb - .04, rb - .04, .115, 48), leder); sitz.position.y = .4525;
+    const fuss = new THREE.Mesh(eiche.form(rb, true), holz); fuss.position.y = .1975;
+    sitz.userData.eigen = true;
     sitz.userData.bank = { x: 0, z: -(rb - .3) };   // man setzt sich auf die Seite, die zum großen Bild schaut
-    g.add(sitz, fuss); saal.klickbar.push(sitz);
+    fuss.userData.bank = sitz.userData.bank;
+    g.add(sitz, fuss); saal.klickbar.push(sitz, fuss);
     saal.hindernisse.push({ rund: rb });
   }
 
@@ -1544,6 +1534,20 @@ ausgangEl.addEventListener("click", () => {
   setTimeout(() => (location.href = ziel), 620);
 });
 addEventListener("message", (ev) => { if (ev.origin === location.origin && ev.data === "raum:zurueck") auftauchen(); });
+
+addEventListener("pagehide", (ev) => {
+  if (ev.persisted) return;
+  boeden.dispose();
+  eiche.dispose();
+  stuck.dispose();
+  RAHMENSCHATTEN.dispose();
+  for (const textur of wandTexturen.values()) textur.dispose();
+  for (const form of rahmenFormen.values()) form.dispose();
+  staubGeometrie.dispose();
+  himmel.zifferblatt.dispose();
+  himmel.mesh.geometry.dispose();
+  himmel.mesh.material.dispose();
+});
 
 /* ══ Takt ════════════════════════════════════════════════════════════════ */
 if (!VON) {
