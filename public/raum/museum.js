@@ -155,6 +155,8 @@ if (VON) {
   seiteEl.addEventListener("load", () => { try { seiteEl.contentWindow.scrollTo(0, VON_Y); } catch {} }, { once: true });
 }
 
+/* Vor dem Größen-Hörer: Ein Drehen des Telefons, während die Daten noch laden, traf sonst eine noch nicht angelegte Variable (14.12.2026). */
+let zustand = "reise", seitWann = 0;
 addEventListener("resize", () => {
   camera.aspect = innerWidth / innerHeight;
   camera.fov = zustand === "sitzt" && sitz ? sitzBlick(sitz.pos).fov : blickfeld();
@@ -938,7 +940,6 @@ function steuern(dt) {
 }
 
 /* ══ Zuwenden, Eintauchen, Auftauchen (aus dem Gedankenraum) ═════════════ */
-let zustand = "reise", seitWann = 0;
 const setze = (z) => {
   zustand = z; seitWann = performance.now();
   ausgangEl.classList.toggle("da", z === "reise" || z === "zu" || z === "sitzt");   // der Ausgang nur, solange man im Saal steht

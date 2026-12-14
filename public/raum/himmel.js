@@ -4,7 +4,7 @@
  *
  * Es ist der Himmel des Lesers: Sonne und Mond stehen dort, wo sie zu seiner Ortszeit stehen
  * (Breite grob 50° Nord, Länge aus der Zeitzone), der Mond in seiner echten Phase. Wolken und
- * Polarlicht wechseln von Tag zu Tag (aus dem Datum, also für alle Leser am selben Tag gleich).
+ * Polarlicht (etwa jede vierte Nacht) wechseln von Tag zu Tag (aus dem Datum, also für alle Leser am selben Tag gleich).
  * Niemand wird darauf hingewiesen. Wer hinaufschaut, findet es.
  *
  * Die Bausteine für Wolkenrauschen, Sterne, Mond und Polarlicht stammen aus slop3.js von
@@ -95,10 +95,16 @@ const FRAG = /* glsl */ `
     vec3 nachtlicht = s3Starfield(sternpunkt, ray.y, 1.4, uDetail);
     nachtlicht += s3Moon(ray, normalize(uMond), uPhase, 0.0, 0.0, 1.0, uDetail) * 1.3;
     if (uPolar > 0.0) {
-      // Die Vorhänge hängen sonst tief im Norden; der Himmel wird für sie gekippt, damit sie im Oberlicht stehen.
-      const float c = 0.28, s = -0.96;   // Zenit → 16° über dem Nordhorizont
-      vec3 gekippt = vec3(ray.x, ray.y * c - ray.z * s, ray.y * s + ray.z * c);
-      nachtlicht += s3Aurora(gekippt, vec2(0.0, -1.0), 0.25, uZeit, 0.4, uDetail) * 2.0 * uPolar;
+      // Die Vorhänge hängen sonst tief am Horizont, den man durchs Oberlicht nicht sieht. Hier laufen sie
+      // rundum (am hellsten im Norden) und beginnen schon bei etwa 30° Höhe: Wer quer durch den Saal zum
+      // Oberlicht schaut, sieht ihren unteren Saum; zum Zenit hin laufen die Strahlen zusammen wie eine Korona.
+      float e = asin(clamp(ray.y, 0.0, 1.0));
+      float peilung = atan(ray.x, -ray.z) / 3.14159265 * 1.1;
+      float hoehe = 0.10 + (e - 0.5) * 0.30;
+      vec3 polar = s3Ribbon(peilung, hoehe, 0.0, 0.25, uZeit, 0.4, uDetail)
+        + s3Ribbon(peilung, hoehe, 1.8, 0.25, uZeit, 0.4, uDetail) * 0.6;
+      if (uDetail > 0.0) polar += s3Ribbon(peilung + .10, hoehe, 2.8, 0.85, uZeit, 0.4, uDetail) * .3;
+      nachtlicht += polar * 2.2 * uPolar;
     }
     himmel += nachtlicht * nacht;
 
@@ -140,7 +146,7 @@ export function baueHimmel(renderer) {
   const heute = new Date();
   const wetter = tageszufall(heute, 1);
   let wolken = wetter < 0.3 ? 0.12 : wetter < 0.75 ? 0.38 : 0.62;
-  let polar = tageszufall(heute, 2) < 0.08 ? 1 : 0;   // etwa jede zwölfte Nacht
+  let polar = tageszufall(heute, 2) < 0.25 ? 1 : 0;   // etwa jede vierte Nacht (Andreas, 14.12.2026: „gerne öfters“)
   const _s = new THREE.Vector3(), _m = new THREE.Vector3();
 
   function rechne() {
