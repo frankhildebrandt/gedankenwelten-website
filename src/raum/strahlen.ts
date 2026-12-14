@@ -1,8 +1,13 @@
+import { sonnenlicht } from "./sonnenlicht.ts";
+
 export const vertexShader = /* glsl */ `
   varying vec3 ort;
   varying vec3 auge;
+  varying vec3 licht;
+  uniform vec3 sonne;
   void main() {
     ort = position;
+    licht = transpose(mat3(modelMatrix)) * sonne;
     // Rooms and their portals have rigid transforms, so transpose is the inverse rotation.
     auge = transpose(mat3(modelMatrix)) * (cameraPosition - modelMatrix[3].xyz);
     gl_Position = projectionMatrix * modelViewMatrix * vec4(position, 1.);
@@ -12,14 +17,14 @@ export const vertexShader = /* glsl */ `
 export const fragmentShader = /* glsl */ `
   varying vec3 ort;
   varying vec3 auge;
+  varying vec3 licht;
   uniform sampler2D farbe, relief, schatten, wand, decke, bild;
-  uniform vec3 sonne;
-  uniform vec3 raum; // half width, height, half depth
+  ${sonnenlicht}
   uniform vec3 bank[2]; // centre xz, half width (negative for a round bench)
   uniform vec3 rahmen; // centre height, width, height
   uniform vec4 ausschnitt;
   uniform float kachel;
-  uniform bool rund, spiegeln;
+  uniform bool spiegeln;
 
   // Intersect the ray segment between the lower and upper faces of a seat.
   bool sitz(vec3 richtung, vec3 b) {
@@ -52,7 +57,7 @@ export const fragmentShader = /* glsl */ `
     float lod = 1.5 + 5. * rau;
     if (oben < t) {
       vec2 p = ort.xz + oben * d.xz;
-      vec3 himmel = mix(vec3(.018,.025,.06), vec3(.7,.87,1.1), smoothstep(-.1,.12,sonne.y));
+      vec3 himmel = mix(vec3(.018,.025,.06), vec3(.7,.87,1.1), smoothstep(-.1,.12,licht.y));
       if (rund) return mix(vec3(.66,.60,.52), himmel, 1.-smoothstep(.9,1.5,length(p)));
       vec4 feld = textureLod(decke, .5 + .5 * p / raum.xz, lod);
       return mix(himmel, feld.rgb, feld.a);
@@ -75,8 +80,11 @@ export const fragmentShader = /* glsl */ `
     vec2 n = muster.rg * 2. - 1.;
     vec3 normal = normalize(vec3(n.x, 1., -n.y));
     float ao = texture2D(schatten, .5 + .5 * ort.xz / raum.xz).r;
-    vec3 licht = vec3(.35, 1., .2);
-    grund *= .82 + .2 * max(0., dot(normal, normalize(licht)));
+    float tag = smoothstep(-.12, .35, licht.y);
+    grund *= mix(vec3(.46,.5,.65), vec3(.94), tag);
+    float direkt = durchlass(ort, licht, false) * max(0., dot(normal, licht));
+    if (spiegeln && direkt > 0. && (sitz(licht, bank[0]) || sitz(licht, bank[1]))) direkt = 0.;
+    grund *= 1. + vec3(.78,.64,.45) * direkt;
     if (spiegeln) {
       vec3 blick = normalize(ort - auge);
       vec3 d = reflect(blick, normalize(mix(vec3(0.,1.,0.), normal, .065)));
@@ -84,7 +92,6 @@ export const fragmentShader = /* glsl */ `
       float fresnel = pow(1. - clamp(-blick.y, 0., 1.), 4.);
       float glanz = (1. - muster.a) * (.085 + .35 * fresnel);
       grund = mix(grund, strahl(d, muster.a), glanz);
-      if (sitz(licht, bank[0]) || sitz(licht, bank[1])) grund *= .65;
     }
     gl_FragColor = vec4(grund * ao, 1.);
     #include <colorspace_fragment>

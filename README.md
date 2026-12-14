@@ -64,12 +64,20 @@ weiterhin ohne Mausfang.
 `npm run dev` und `npm run build` erzeugen die slop3.js-Texturen und das Browsermodul
 vor dem Start. Nach Änderungen an `src/raum/` während der Entwicklung reicht
 `npm run raum` und ein Neuladen. `npm run check:raum` prüft die TypeScript-Integration,
-`npm run test:raum` die Bewegung.
+`npm run test:raum` prüft Bewegung und Sonnenstand.
+
+Die Wanduhr über dem Eingang und der Himmel folgen der lokalen Gerätezeit.
+Die Sonnenbahn orientiert sich an 50° nördlicher Breite und ist für den Blick
+durch die Oberlichter angehoben. Der Browser fragt keinen Standort ab.
+Mit `/raum?himmel=tag&wolken=0` oder `/raum?himmel=nacht` lässt sich die Beleuchtung
+testen. Die Wanduhr zeigt dabei weiterhin die aktuelle Zeit.
 
 Der WebGL-Shader verfolgt vom Boden einen Reflexionsstrahl zu den Wänden, zum Hauptbild,
 zur Decke und zu den Sitzflächen des jeweiligen Saals. Ein zweiter Strahl prüft den
 Schatten der Sitzflächen. Seitenbilder, Nachbarsäle und weitere Reflexionen bleiben
-ausgespart. Mit `/raum?raytracing=aus` lässt sich derselbe Belag ohne Strahlen ansehen.
+ausgespart. Die Lichtstrahlen im Staub nutzen `slop3.js/webgl/volumetric-light` und
+dieselben Fensteröffnungen wie die Lichtflecken am Boden. Bei reduzierter Bewegung
+ruhen die Staubkörner. `/raum?raytracing=aus` schaltet Reflexionen und Staub aus.
 
 Zwei hintereinander sichtbare Türbögen zeigen die echten Säle. Beim Überschreiten der
 Schwelle wird der bereits sichtbare Raum weiterverwendet. Hinter weiteren Bögen zeichnet

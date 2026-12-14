@@ -111,23 +111,26 @@ scene.background = DUNKEL;
 const version = new URL(import.meta.url).search;
 const {
   baueHimmel, Boeden, Schritte, Blick, richtungen, Durchblick, portalId, tuerMaske,
-  fenster, ausschnitt, oberlicht, okulus, kalk, kassette,
+  fenster, ausschnitt, oberlicht, okulus, kalk, kassette, staub, staubKoerner,
 } = await import("./bau/technik.js" + version);
 const himmel = baueHimmel();
-const boeden = new Boeden(ANISO, version, himmel.uniforms.uSonne.value);
-addEventListener("pagehide", (ev) => { if (!ev.persisted) boeden.dispose(); });
-scene.add(himmel.mesh);
+const staubGeometrie = staubKoerner();
+const boeden = new Boeden(ANISO, version, himmel.sonne.position);
+addEventListener("pagehide", (ev) => {
+  if (ev.persisted) return;
+  boeden.dispose();
+  staubGeometrie.dispose();
+  himmel.zifferblatt.dispose();
+  himmel.mesh.geometry.dispose();
+  himmel.mesh.material.dispose();
+});
+scene.add(himmel.mesh, himmel.sonne, himmel.umgebung);
 /* Hochkant (Telefon) braucht ein weiteres Blickfeld, sonst sieht man vom Saal nur ein Bild. */
 const blickfeld = () => innerWidth / innerHeight < 1 ? 78 : 64;
 const camera = new THREE.PerspectiveCamera(blickfeld(), innerWidth / innerHeight, 0.05, 400);
 camera.rotation.order = "YXZ";
 scene.add(camera);
 const tanH = () => Math.tan(THREE.MathUtils.degToRad(camera.fov / 2));
-
-scene.add(new THREE.HemisphereLight(0xfff6ea, 0x6b5a48, 2.1));
-const sonne = new THREE.DirectionalLight(0xfff8ef, 1.3);
-sonne.position.set(.35, 1, .2);
-scene.add(sonne);
 
 /* Die Seite: ein iframe mit der echten Note, von derselben Kamera ins Bild gesetzt. */
 const css = new CSS3DRenderer();
@@ -592,7 +595,12 @@ function baueSaal(i, von) {
   const g = new THREE.Group(); g.matrixAutoUpdate = false;
   const saal = { i, von: p.von, typ, g, mats: [], bilder: [], tueren: [], klickbar: [], hindernisse: [], waende: [], texturen: [], rolle: null };
   const mat = (m) => (saal.mats.push(m), m);
-  const wandMat = mat(new THREE.MeshBasicMaterial({ map: wandTextur(r, H, typ.gesims) }));
+  const bauMaterial = (optionen) => {
+    const m = mat(new THREE.MeshBasicMaterial(optionen));
+    m.color = himmel.farbton;
+    return m;
+  };
+  const wandMat = bauMaterial({ map: wandTextur(r, H, typ.gesims) });
   const laibungMat = mat(new THREE.MeshLambertMaterial({ color: new THREE.Color(WANDFARBE[r] ?? "#6b655c").lerp(new THREE.Color("#d9d2c6"), .35) }));
   const stuckMat = mat(new THREE.MeshLambertMaterial({ color: 0xe9e3d8 }));
   const rahmenMat = mat(new THREE.MeshLambertMaterial({ color: 0x3a3029 }));
@@ -602,10 +610,10 @@ function baueSaal(i, von) {
 
   const formen = raumForm(typName);
   const deckenMap = { licht: DECKE, lichtband: LICHTBAND, stuck: STUCK }[typ.decke];
-  const decke = mat(new THREE.MeshBasicMaterial(deckenMap ? { map: deckenMap } : { color: 0xdcd5c9 }));
+  const decke = bauMaterial({ map: deckenMap ?? null });
   g.add(new THREE.Mesh(formen.decke, decke));
-  if (formen.profile) g.add(new THREE.Mesh(formen.profile, mat(new THREE.MeshBasicMaterial({ vertexColors: true }))));
-  if (formen.kuppel) g.add(new THREE.Mesh(formen.kuppel, mat(new THREE.MeshBasicMaterial({ map: KUPPEL, side: THREE.BackSide, alphaTest: .5 }))));
+  if (formen.profile) g.add(new THREE.Mesh(formen.profile, bauMaterial({ vertexColors: true })));
+  if (formen.kuppel) g.add(new THREE.Mesh(formen.kuppel, bauMaterial({ map: KUPPEL, side: THREE.BackSide, alphaTest: .5 })));
 
   const schattenMat = mat(new THREE.MeshBasicMaterial({ map: ECKSCHATTEN, transparent: true, depthWrite: false, opacity: Object.keys(typ.waende).length === 8 ? .45 : 1 }));
 
@@ -625,6 +633,12 @@ function baueSaal(i, von) {
     const n = new V(Math.sin(d[1]), 0, Math.cos(d[1]));
     saal.waende.push({ n, pos: n.clone().multiplyScalar(-d[0]) });
   }
+
+  const uhr = new THREE.Mesh(EBENE, mat(new THREE.MeshBasicMaterial({ map: himmel.zifferblatt, alphaTest: .5 })));
+  const durchmesser = Math.min(1.65, H - typ.gesims - .62);
+  uhr.scale.set(durchmesser, durchmesser, 1);
+  uhr.position.set(0, (H + typ.gesims) / 2 - .09, .025);
+  waende.v.add(uhr);
 
   const bildAn = (wand, j, art, x, y, b, licht = true) => {
     const h = b / BILD_A, o = waende[wand];
@@ -650,6 +664,12 @@ function baueSaal(i, von) {
   )));
   boden.userData.boden = true;
   g.add(boden);
+  if (typ.decke !== "stuck" && boden.material.uniforms.spiegeln.value) {
+    for (const teil of staub(KISTE, staubGeometrie, boden.material, himmel.uniforms.uZeit)) {
+      mat(teil.material);
+      g.add(teil);
+    }
+  }
   saal.klickbar.push(boden);
   for (const { ziel, platz: [x, y, b] } of p.portraets) bildAn("h", ziel, "portraet", x, y, b, false);
   const satz = raetsel[K[i].u];
@@ -857,6 +877,7 @@ function durchgehen(t) {
   const nb = nachbarn.get(t.k);
   if (!nb) return;
   const Minv = nb.M.clone().invert();
+  himmel.drehen(Math.atan2(Minv.elements[8], Minv.elements[10]));
   const f = vorn(new V()).transformDirection(Minv);
   const v = flug.vel.length();
   flug.pos.applyMatrix4(Minv); flug.vel.transformDirection(Minv).multiplyScalar(v);
@@ -1286,11 +1307,13 @@ function kanonisch(bannerMitte, quat, d) {
   const ziel = kanon(jetzt).add(new V(0, 0, -d));
   const R = new M4().makeTranslation(ziel.x, ziel.y, ziel.z)
     .multiply(new M4().compose(bannerMitte, quat, new V(1, 1, 1)).invert());
+  const vorher = camera.rotation.y;
   for (const o of [camera, seite]) {
     o.updateMatrix();
     o.matrix.premultiply(R).decompose(o.position, o.quaternion, new V());
     o.updateMatrixWorld();
   }
+  himmel.drehen(camera.rotation.y - vorher);
 }
 
 async function auftauchen() {

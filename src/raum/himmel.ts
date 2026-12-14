@@ -2,14 +2,11 @@
  * Der Himmel über dem Gedankenraum — zu sehen nur durch das Oberlicht der Säle, das Lichtband der
  * Galerie und das Auge der Kuppel. Die Säle bleiben geschlossen; nur nach oben ist der Raum offen.
  *
- * Es ist der Himmel des Lesers: Sonne und Mond stehen dort, wo sie zu seiner Ortszeit stehen
- * (Breite grob 50° Nord, Länge aus der Zeitzone), der Mond in seiner echten Phase. Wolken und
- * Polarlicht (etwa jede vierte Nacht) wechseln von Tag zu Tag (aus dem Datum, also für alle Leser am selben Tag gleich).
- * Niemand wird darauf hingewiesen. Wer hinaufschaut, findet es.
+ * Der Himmel folgt der lokalen Gerätezeit. Die Sonnenbahn ist für den Blick durchs
+ * Oberlicht überhöht. Die Drehung des Himmels wird bei jedem Türwechsel mitgeführt.
  *
- * Die Bausteine für Wolkenrauschen, Sterne, Mond und Polarlicht stammen aus slop3.js von
- * Frank Hildebrandt (MIT). Hier stehen nur Himmelslicht, Sonne,
- * die Abbildung ins Oberlicht und der Kalender.
+ * Die Bausteine für Wolkenrauschen, Sonne, Sterne, Mond und Polarlicht stammen aus slop3.js von
+ * Frank Hildebrandt (MIT). Die Abbildung ins Oberlicht steht in tageszeit.ts.
  *
  * Zum Ansehen ohne Warten: /raum/?himmel=tag | morgen | abend | nacht | polarlicht
  * (dazu &mond=0..1 für die Phase, &wolken=0..1 für die Bewölkung).
@@ -19,36 +16,15 @@ import { skyNoiseGlsl, auroraGlsl } from "slop3.js/webgl/aurora";
 import { starfieldGlsl } from "slop3.js/webgl/starfield";
 import { moonGlsl } from "slop3.js/webgl/moon";
 
-const RAD = Math.PI / 180;
-const BREITE = 50 * RAD;
-const SYNODISCH = 29.530588853;
-const NEUMOND = Date.UTC(2000, 0, 6, 18, 14);   // Bezugs-Neumond
+import { solarDiscGlsl } from "slop3.js/webgl/solar-disc";
+import { wanduhr } from "./wanduhr.ts";
+import { richtung, stand } from "./tageszeit.ts";
 
 /* Ein fester Zufall je Kalendertag: alle Leser sehen am selben Tag dasselbe Wetter. */
 function tageszufall(datum: Date, salz: number) {
   let x = (datum.getFullYear() * 400 + datum.getMonth() * 32 + datum.getDate()) * 2654435761 + salz * 97;
   x = Math.imul(x ^ (x >>> 15), 2246822519); x = Math.imul(x ^ (x >>> 13), 3266489917);
   return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
-}
-
-/* Richtung eines Gestirns aus Stundenwinkel und Deklination (y oben, x Osten, −z Norden). */
-function richtung(H: number, dek: number, v: THREE.Vector3) {
-  const ost = -Math.cos(dek) * Math.sin(H);
-  const nord = Math.sin(dek) * Math.cos(BREITE) - Math.cos(dek) * Math.cos(H) * Math.sin(BREITE);
-  const hoch = Math.sin(dek) * Math.sin(BREITE) + Math.cos(dek) * Math.cos(H) * Math.cos(BREITE);
-  return v.set(ost, hoch, -nord).normalize();
-}
-
-function stand(jetzt: Date) {
-  // Länge aus der Zeitzone (Normalzeit, ohne Sommerzeit): grob, aber für den Himmel genug.
-  const j = jetzt.getFullYear();
-  const normal = -Math.max(new Date(j, 0, 1).getTimezoneOffset(), new Date(j, 6, 1).getTimezoneOffset()) / 60;
-  const sonnenzeit = (jetzt.getUTCHours() + jetzt.getUTCMinutes() / 60 + jetzt.getUTCSeconds() / 3600 + normal + 24) % 24;
-  const tag = (jetzt.getTime() - new Date(j, 0, 0).getTime()) / 864e5;
-  const dek = -23.44 * RAD * Math.cos(2 * Math.PI * (tag + 10) / 365);
-  const H = (sonnenzeit - 12) * 15 * RAD;
-  const phase = (((jetzt.getTime() - NEUMOND) / 864e5 / SYNODISCH) % 1 + 1) % 1;
-  return { H, dek, phase };
 }
 
 const VERT = /* glsl */ `
@@ -68,13 +44,15 @@ const FRAG = /* glsl */ `
   ${starfieldGlsl}
   ${moonGlsl}
   ${auroraGlsl}
+  ${solarDiscGlsl}
 
   void main() {
     vec3 ray = normalize(vStrahl);
+    float kante = max(.0006, length(fwidth(ray)) * .53);
     float hoch = max(ray.y, 0.0);
     float sy = uSonne.y;
     float tag = smoothstep(-0.10, 0.12, sy);           // 0 Nacht … 1 Tag
-    float daemmer = exp(-pow(sy / 0.13, 2.0));          // um den Horizont der Sonne herum
+    float daemmer = exp(-sy * sy / .0169);          // um den Horizont der Sonne herum
 
     // Himmelslicht: Zenit blau, zum Horizont heller; nachts ein tiefes Blau, in der Dämmerung Glut zur Sonne hin
     vec3 zenitTag = vec3(0.38, 0.57, 0.80), horizontTag = vec3(0.76, 0.84, 0.92);
@@ -86,10 +64,6 @@ const FRAG = /* glsl */ `
     vec3 zenitDaemmer = vec3(0.19, 0.25, 0.50), glut = vec3(0.98, 0.56, 0.33);
     vec3 daemmerung = mix(zenitDaemmer, glut, pow(1.0 - hoch, 2.6) * (0.35 + 0.65 * pow(zurSonne, 2.0)));
     himmel = mix(himmel, daemmerung, daemmer * 0.9);
-
-    // die Sonne: Scheibe und Hof
-    float sonne = smoothstep(0.9993, 0.9997, zurSonne) * 6.0 + pow(zurSonne, 180.0) * 0.8 + pow(zurSonne, 12.0) * 0.12;
-    himmel += vec3(1.0, 0.93, 0.80) * sonne * smoothstep(-0.03, 0.02, sy);
 
     // Nacht: Sterne, Mond, manchmal ein Polarlicht (slop3.js)
     float nacht = 1.0 - smoothstep(-0.16, -0.02, sy);
@@ -120,6 +94,13 @@ const FRAG = /* glsl */ `
     wolke = mix(wolke, vec3(0.96, 0.54, 0.42) * (0.6 + 0.4 * dichte), daemmer * 0.75 * (0.45 + 0.55 * zurSonne));
     himmel = mix(himmel, wolke, decke * 0.92);
 
+    float warm = 1. - smoothstep(.02, .65, sy);
+    float licht = smoothstep(0., .07, sy) * (1. - .97 * decke);
+    float distanz = distance(ray, uSonne);
+    vec3 scheibe = s3SolarDisc(distanz, .037, kante, warm, .16, licht);
+    vec3 glanz = vec3(1., .72, .32) * (.43 * exp(-distanz * 15.) + .09 * pow(zurSonne, 20.));
+    himmel += licht * glanz + scheibe;
+
     // ein Hauch Glas
     himmel = mix(himmel, vec3(0.92, 0.90, 0.86), 0.06);
     gl_FragColor = vec4(himmel, 1.0);
@@ -145,36 +126,56 @@ export function baueHimmel() {
   // Nach allem Undurchsichtigen zeichnen: Dann rechnet der Himmel nur dort, wo das Oberlicht offen ist.
   mesh.renderOrder = 9;
 
-  const heute = new Date();
-  const wetter = tageszufall(heute, 1);
-  let wolken = wetter < 0.3 ? 0.12 : wetter < 0.75 ? 0.38 : 0.62;
-  let polar = tageszufall(heute, 2) < 0.25 ? 1 : 0;   // etwa jede vierte Nacht (Andreas, 14.12.2026: „gerne öfters“)
-  const _s = new THREE.Vector3(), _m = new THREE.Vector3();
+  const uhr = wanduhr();
+  const sonne = new THREE.DirectionalLight();
+  const umgebung = new THREE.HemisphereLight(0xfff6ea, 0x6b5a48, 2.1);
+  const farbton = new THREE.Color();
+  const nacht = new THREE.Color(0xa8b2cc);
+  const tag = new THREE.Color(0xffffff);
+  const gold = new THREE.Color(0xffb664);
+  const mittag = new THREE.Color(0xfff7e6);
+  mesh.rotation.y = Math.PI + .12;
 
-  function rechne() {
-    let { H, dek, phase } = stand(new Date());
-    const zeiten: Record<string, number> = { tag: -0.15, morgen: -1.625, abend: 1.625, nacht: Math.PI, polarlicht: Math.PI };
-    const fest = zeiten[probe ?? ""];   // ±1,625: Sonne 2° unter dem Horizont
+  function rechne(jetzt: Date) {
+    uhr.stellen(jetzt);
+    let { H, dek, phase } = stand(jetzt);
+    const zeiten: Record<string, number> = { tag: -.15, morgen: -1.625, abend: 1.625, nacht: Math.PI, polarlicht: Math.PI };
+    const fest = zeiten[probe ?? ""];
     if (typeof fest === "number") H = fest;
     if (probe === "morgen" || probe === "abend") dek = 0;
-    if (probe === "polarlicht") polar = 1;
     phase = zahl("mond", 0, 1) ?? phase;
-    wolken = zahl("wolken", 0, 1) ?? wolken;
-    richtung(H, dek, _s);
-    // Der Mond folgt der Sonne um die Phase versetzt; seine Deklination grob gegenläufig zur Sonne bei Vollmond.
-    richtung(H - phase * 2 * Math.PI, dek * Math.cos(phase * 2 * Math.PI), _m);
-    uniforms.uSonne.value.copy(_s); uniforms.uMond.value.copy(_m);
-    uniforms.uPhase.value = phase; uniforms.uWolken.value = wolken; uniforms.uPolar.value = polar;
+    const wetter = tageszufall(jetzt, 1);
+    uniforms.uWolken.value = zahl("wolken", 0, 1) ?? (wetter < .3 ? .12 : wetter < .75 ? .38 : .62);
+    uniforms.uPolar.value = probe === "polarlicht" || tageszufall(jetzt, 2) < .25 ? 1 : 0;
+    uniforms.uPhase.value = phase;
+    const s = richtung(H, dek);
+    const m = richtung(H - phase * 2 * Math.PI, dek * Math.cos(phase * 2 * Math.PI));
+    uniforms.uSonne.value.set(s.x, s.y, s.z);
+    uniforms.uMond.value.set(m.x, m.y, m.z);
+
+    const hell = THREE.MathUtils.smoothstep(s.y, -.12, .35);
+    farbton.lerpColors(nacht, tag, hell);
+    umgebung.intensity = 1.4 + .7 * hell;
+    sonne.color.lerpColors(gold, mittag, THREE.MathUtils.smoothstep(s.y, .02, .75));
+    sonne.intensity = 1.45 * THREE.MathUtils.smoothstep(s.y, 0, .45);
   }
-  rechne();
-  let letzte = 0;
+  let zuletzt = -1;
 
   return {
-    mesh, uniforms,
+    mesh, uniforms, sonne, umgebung, farbton, zifferblatt: uhr.textur,
+    /** Preserve celestial bearings in camera space across a portal's change of basis. */
+    drehen(winkel: number) {
+      mesh.rotation.y += winkel;
+    },
     takt(camera: THREE.Camera, sekunden: number) {
       mesh.position.copy(camera.position);
       if (!still) uniforms.uZeit.value = sekunden;
-      if (sekunden - letzte > 60) { letzte = sekunden; rechne(); }   // die Gestirne wandern langsam weiter
+      const zeit = Math.floor(Date.now() / 1000);
+      if (zeit !== zuletzt) {
+        zuletzt = zeit;
+        rechne(new Date(zeit * 1000));
+      }
+      sonne.position.copy(uniforms.uSonne.value).applyQuaternion(mesh.quaternion);
     },
   };
 }
