@@ -106,6 +106,10 @@ renderer.setSize(innerWidth, innerHeight);
 const ANISO = renderer.capabilities.getMaxAnisotropy();
 const scene = new THREE.Scene();
 scene.background = DUNKEL;
+/* Der Himmel: nur durch Oberlicht, Lichtband und Kuppelauge zu sehen (→ himmel.js, Bausteine aus slop3.js). */
+const { baueHimmel } = await import("./himmel.js" + new URL(import.meta.url).search);
+const himmel = baueHimmel(renderer);
+scene.add(himmel.mesh);
 /* Hochkant (Telefon) braucht ein weiteres Blickfeld, sonst sieht man vom Saal nur ein Bild. */
 const blickfeld = () => innerWidth / innerHeight < 1 ? 78 : 64;
 const camera = new THREE.PerspectiveCamera(blickfeld(), innerWidth / innerHeight, 0.05, 400);
@@ -257,17 +261,8 @@ const ECKSCHATTEN = leinwand(128, 4, (g, w, h) => {
 const DECKE = leinwand(1024, 1024, (g, w, h) => {
   g.fillStyle = "#e4ded3"; g.fillRect(0, 0, w, h);
   const a = w * .17, b = w - 2 * a;
-  // die Lichtdecke: Mattglas zwischen schlanken Sprossen
-  const v = g.createRadialGradient(w / 2, h / 2, b * .1, w / 2, h / 2, b * .75);
-  v.addColorStop(0, "#fffcf6"); v.addColorStop(1, "#f1e9db");
+  // das Oberlicht: klares Glas zwischen schlanken Sprossen, darüber der Himmel (himmel.js)
   g.fillStyle = "#c9c0b1"; g.fillRect(a - 14, a - 14, b + 28, b + 28);
-  g.fillStyle = v; g.fillRect(a, a, b, b);
-  g.strokeStyle = "rgba(160,148,128,.55)"; g.lineWidth = 3;
-  for (let k = 1; k < 8; k++) {
-    const p = a + b * k / 8;
-    g.beginPath(); g.moveTo(p, a); g.lineTo(p, a + b); g.stroke();
-    g.beginPath(); g.moveTo(a, p); g.lineTo(a + b, p); g.stroke();
-  }
   // Kassetten im Rand
   g.strokeStyle = "rgba(120,108,92,.18)"; g.lineWidth = 2;
   for (let k = 0; k < 6; k++) {
@@ -275,19 +270,24 @@ const DECKE = leinwand(1024, 1024, (g, w, h) => {
     g.strokeRect(p + 10, 10, w / 6 - 20, a - 34); g.strokeRect(p + 10, h - a + 24, w / 6 - 20, a - 34);
   }
   koerner(g, w, h, 12000, .04);
+  g.clearRect(a, a, b, b);
+  g.strokeStyle = "#b3a994"; g.lineWidth = 6;
+  for (let k = 1; k < 8; k++) {
+    const p = a + b * k / 8;
+    g.beginPath(); g.moveTo(p, a); g.lineTo(p, a + b); g.stroke();
+    g.beginPath(); g.moveTo(a, p); g.lineTo(a + b, p); g.stroke();
+  }
 });
 DECKE.channel = 1;
 const LICHTBAND = leinwand(512, 1365, (g, w, h) => {
   g.fillStyle = "#e4ded3"; g.fillRect(0, 0, w, h);
   const x0 = w * .22, x1 = w * .78, y0 = h * .07, y1 = h * .93;
   g.fillStyle = "#c9c0b1"; g.fillRect(x0 - 10, y0 - 10, x1 - x0 + 20, y1 - y0 + 20);
-  const v = g.createLinearGradient(x0, 0, x1, 0);
-  v.addColorStop(0, "#f3ebdd"); v.addColorStop(.5, "#fffcf6"); v.addColorStop(1, "#f3ebdd");
-  g.fillStyle = v; g.fillRect(x0, y0, x1 - x0, y1 - y0);
-  g.strokeStyle = "rgba(160,148,128,.55)"; g.lineWidth = 3;
+  koerner(g, w, h, 9000, .04);
+  g.clearRect(x0, y0, x1 - x0, y1 - y0);   // das Lichtband: offen zum Himmel
+  g.strokeStyle = "#b3a994"; g.lineWidth = 6;
   for (let k = 1; k < 4; k++) { const x = x0 + (x1 - x0) * k / 4; g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y1); g.stroke(); }
   for (let k = 1; k < 21; k++) { const y = y0 + (y1 - y0) * k / 21; g.beginPath(); g.moveTo(x0, y); g.lineTo(x1, y); g.stroke(); }
-  koerner(g, w, h, 9000, .04);
 });
 LICHTBAND.channel = 1;
 const STUCK = leinwand(512, 512, (g, w, h) => {   // Kabinettdecke: Putz, Profilrahmen, Rosette
@@ -318,9 +318,9 @@ const KUPPEL = leinwand(1024, 512, (g, w, h) => {   // u läuft rundum, oben (Ze
       g.fillStyle = "rgba(60,50,38,.18)"; g.fillRect(xa, ya, xb - xa, 3);
     }
   }
-  g.fillStyle = "#fffefb"; g.fillRect(0, 0, w, h * .1);   // das Auge der Kuppel: Licht
   g.fillStyle = "rgba(150,138,118,.6)"; g.fillRect(0, h * .1, w, 4);
   koerner(g, w, h, 8000, .03);
+  g.clearRect(0, 0, w, h * .1);   // das Auge der Kuppel: offen zum Himmel
 });
 const PARKETT = leinwand(1024, 1024, (g, w, h) => {
   const reihen = 20, rb = w / reihen;
@@ -639,9 +639,10 @@ function baueSaal(i, von) {
   const boden = new THREE.Mesh(formen.boden, mat(new THREE.MeshBasicMaterial({ map: typ.boden === "stein" ? STEIN : PARKETT, aoMap: BODEN_AO, aoMapIntensity: 1 })));
   boden.userData.boden = true;
   const deckenMap = { licht: DECKE, lichtband: LICHTBAND, stuck: STUCK }[typ.decke];
-  const decke = new THREE.Mesh(formen.decke, mat(deckenMap ? new THREE.MeshBasicMaterial({ map: deckenMap }) : new THREE.MeshBasicMaterial({ color: 0xdcd5c9 })));
+  const glasOffen = deckenMap === DECKE || deckenMap === LICHTBAND ? .5 : 0;   // Glas ausgeschnitten: dort zeichnet himmel.js
+  const decke = new THREE.Mesh(formen.decke, mat(deckenMap ? new THREE.MeshBasicMaterial({ map: deckenMap, alphaTest: glasOffen }) : new THREE.MeshBasicMaterial({ color: 0xdcd5c9 })));
   g.add(boden, decke);
-  if (formen.kuppel) g.add(new THREE.Mesh(formen.kuppel, mat(new THREE.MeshBasicMaterial({ map: KUPPEL, side: THREE.BackSide }))));
+  if (formen.kuppel) g.add(new THREE.Mesh(formen.kuppel, mat(new THREE.MeshBasicMaterial({ map: KUPPEL, side: THREE.BackSide, alphaTest: .5 }))));
   saal.klickbar.push(boden);
   const schattenMat = mat(new THREE.MeshBasicMaterial({ map: ECKSCHATTEN, transparent: true, depthWrite: false, opacity: Object.keys(typ.waende).length === 8 ? .45 : 1 }));
 
@@ -1499,6 +1500,7 @@ function takt() {
     const m = jetzt.spruch.material;
     m.opacity += (ziel - m.opacity) * (1 - Math.exp(-dt * 1.6));
   }
+  himmel.takt(camera, performance.now() / 1000);
   renderer.render(scene, camera);
   if (seiteZeigen) css.render(cssScene, camera);
 }
@@ -1518,4 +1520,4 @@ if (VON) {
 }
 
 // Zum Prüfen von außen (Konsole).
-window.__museum = { zeigeSaaltext, flug, camera, K, get jetzt() { return jetzt; }, nachbarn, saele, zuwenden, abwenden, eintauchen, auftauchen, geheDurch, geheZu, durchgehen, ziel, setzen, aufstehen, get zustand() { return zustand; } };
+window.__museum = { himmel, zeigeSaaltext, flug, camera, K, get jetzt() { return jetzt; }, nachbarn, saele, zuwenden, abwenden, eintauchen, auftauchen, geheDurch, geheZu, durchgehen, ziel, setzen, aufstehen, get zustand() { return zustand; } };
