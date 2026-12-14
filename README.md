@@ -30,7 +30,7 @@ git clone https://github.com/gedankenwelten/gedankenwelten      # die Notes
 git clone https://github.com/gedankenwelten/website             # dieses Repo
 cd website
 npm ci
-ln -s ../gedankenwelten/content/assets public/assets            # Banner und Bilder
+ln -sfn ../../gedankenwelten/content/assets public/assets            # Banner und Bilder
 GW_INHALT=../gedankenwelten/content node scripts/vorschau.mjs   # verkleinerte Banner (einmalig)
 GW_INHALT=../gedankenwelten/content npm run build               # → dist/
 npx astro preview
@@ -51,3 +51,29 @@ nach draußen), steht in `public/lesezeit.js` und `public/leser.js` — und in d
 
 Code: [MIT](LICENSE). Schriften: SIL Open Font License (`public/schrift/OFL-*.txt`). Notes: CC BY-SA 4.0 im
 Schwester-Repo.
+
+## Gedankenraum lokal
+
+Mit gesetztem `GW_INHALT` und verlinkten Bannern startet `npm run dev` den Raum unter
+[localhost:4321/raum](http://localhost:4321/raum). Für den Mausfang braucht der Browser
+localhost oder HTTPS. **F** oder **Maus einfangen** schaltet ihn ein, **Esc** gibt die Maus
+frei. **WASD** und Pfeiltasten bewegen dich, **Shift** beschleunigt. Im Mausmodus wählt
+ein Klick das Objekt unter dem Punkt in der Mitte aus. Ziehen und Antippen funktionieren
+weiterhin ohne Mausfang.
+
+`npm run dev` und `npm run build` erzeugen die slop3.js-Texturen und das Browsermodul
+vor dem Start. Nach Änderungen an `src/raum/` während der Entwicklung reicht
+`npm run raum` und ein Neuladen. `npm run check:raum` prüft die TypeScript-Integration,
+`npm run test:raum` die Bewegung.
+
+Der WebGL-Shader verfolgt vom Boden einen Reflexionsstrahl zu den Wänden, zum Hauptbild,
+zur Decke und zu den Sitzflächen des jeweiligen Saals. Ein zweiter Strahl prüft den
+Schatten der Sitzflächen. Seitenbilder, Nachbarsäle und weitere Reflexionen bleiben
+ausgespart. Mit `/raum?raytracing=aus` lässt sich derselbe Belag ohne Strahlen ansehen.
+
+Zwei hintereinander sichtbare Türbögen zeigen die echten Säle. Beim Überschreiten der
+Schwelle wird der bereits sichtbare Raum weiterverwendet. Hinter weiteren Bögen zeichnet
+ein Shader die Raumhülle mit Wandfarbe und Boden des Ziels. So bleibt die Zahl der
+gleichzeitig geladenen Bilder begrenzt. Die gewölbten Oberlichter und die Ringe der
+Kuppel teilen sich je Raumtyp eine Geometrie. Der Kalkputz wird mit
+`slop3.js/materials/tile-noise` einmal für alle Säle erzeugt.

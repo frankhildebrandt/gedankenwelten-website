@@ -8,14 +8,16 @@
  * Niemand wird darauf hingewiesen. Wer hinaufschaut, findet es.
  *
  * Die Bausteine für Wolkenrauschen, Sterne, Mond und Polarlicht stammen aus slop3.js von
- * Frank Hildebrandt (MIT, → vendor/slop3-himmel.js). Hier stehen nur Himmelslicht, Sonne,
+ * Frank Hildebrandt (MIT). Hier stehen nur Himmelslicht, Sonne,
  * die Abbildung ins Oberlicht und der Kalender.
  *
  * Zum Ansehen ohne Warten: /raum/?himmel=tag | morgen | abend | nacht | polarlicht
  * (dazu &mond=0..1 für die Phase, &wolken=0..1 für die Bewölkung).
  */
 import * as THREE from "three";
-import { skyNoiseGlsl, starfieldGlsl, moonGlsl, auroraGlsl } from "./vendor/slop3-himmel.js";
+import { skyNoiseGlsl, auroraGlsl } from "slop3.js/webgl/aurora";
+import { starfieldGlsl } from "slop3.js/webgl/starfield";
+import { moonGlsl } from "slop3.js/webgl/moon";
 
 const RAD = Math.PI / 180;
 const BREITE = 50 * RAD;
@@ -23,26 +25,26 @@ const SYNODISCH = 29.530588853;
 const NEUMOND = Date.UTC(2000, 0, 6, 18, 14);   // Bezugs-Neumond
 
 /* Ein fester Zufall je Kalendertag: alle Leser sehen am selben Tag dasselbe Wetter. */
-function tageszufall(datum, salz) {
+function tageszufall(datum: Date, salz: number) {
   let x = (datum.getFullYear() * 400 + datum.getMonth() * 32 + datum.getDate()) * 2654435761 + salz * 97;
   x = Math.imul(x ^ (x >>> 15), 2246822519); x = Math.imul(x ^ (x >>> 13), 3266489917);
   return ((x ^ (x >>> 16)) >>> 0) / 4294967296;
 }
 
 /* Richtung eines Gestirns aus Stundenwinkel und Deklination (y oben, x Osten, −z Norden). */
-function richtung(H, dek, v) {
+function richtung(H: number, dek: number, v: THREE.Vector3) {
   const ost = -Math.cos(dek) * Math.sin(H);
   const nord = Math.sin(dek) * Math.cos(BREITE) - Math.cos(dek) * Math.cos(H) * Math.sin(BREITE);
   const hoch = Math.sin(dek) * Math.sin(BREITE) + Math.cos(dek) * Math.cos(H) * Math.cos(BREITE);
   return v.set(ost, hoch, -nord).normalize();
 }
 
-function stand(jetzt) {
+function stand(jetzt: Date) {
   // Länge aus der Zeitzone (Normalzeit, ohne Sommerzeit): grob, aber für den Himmel genug.
   const j = jetzt.getFullYear();
   const normal = -Math.max(new Date(j, 0, 1).getTimezoneOffset(), new Date(j, 6, 1).getTimezoneOffset()) / 60;
   const sonnenzeit = (jetzt.getUTCHours() + jetzt.getUTCMinutes() / 60 + jetzt.getUTCSeconds() / 3600 + normal + 24) % 24;
-  const tag = (jetzt - new Date(j, 0, 0)) / 864e5;
+  const tag = (jetzt.getTime() - new Date(j, 0, 0).getTime()) / 864e5;
   const dek = -23.44 * RAD * Math.cos(2 * Math.PI * (tag + 10) / 365);
   const H = (sonnenzeit - 12) * 15 * RAD;
   const phase = (((jetzt.getTime() - NEUMOND) / 864e5 / SYNODISCH) % 1 + 1) % 1;
@@ -124,10 +126,10 @@ const FRAG = /* glsl */ `
   }
 `;
 
-export function baueHimmel(renderer) {
+export function baueHimmel() {
   const such = new URLSearchParams(location.search);
   const probe = such.get("himmel");
-  const zahl = (k, lo, hi) => { const v = parseFloat(such.get(k)); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : null; };
+  const zahl = (k: string, lo: number, hi: number) => { const v = parseFloat(such.get(k) ?? ""); return Number.isFinite(v) ? Math.min(hi, Math.max(lo, v)) : null; };
   const still = matchMedia("(prefers-reduced-motion: reduce)").matches;
   const fein = matchMedia("(pointer: coarse)").matches ? 0 : 1;
 
@@ -151,8 +153,9 @@ export function baueHimmel(renderer) {
 
   function rechne() {
     let { H, dek, phase } = stand(new Date());
-    const fest = { tag: -0.15, morgen: -1.625, abend: 1.625, nacht: Math.PI, polarlicht: Math.PI }[probe];   // ±1,625: Sonne 2° unter dem Horizont
-    if (fest !== undefined) H = fest;
+    const zeiten: Record<string, number> = { tag: -0.15, morgen: -1.625, abend: 1.625, nacht: Math.PI, polarlicht: Math.PI };
+    const fest = zeiten[probe ?? ""];   // ±1,625: Sonne 2° unter dem Horizont
+    if (typeof fest === "number") H = fest;
     if (probe === "morgen" || probe === "abend") dek = 0;
     if (probe === "polarlicht") polar = 1;
     phase = zahl("mond", 0, 1) ?? phase;
@@ -168,7 +171,7 @@ export function baueHimmel(renderer) {
 
   return {
     mesh, uniforms,
-    takt(camera, sekunden) {
+    takt(camera: THREE.Camera, sekunden: number) {
       mesh.position.copy(camera.position);
       if (!still) uniforms.uZeit.value = sekunden;
       if (sekunden - letzte > 60) { letzte = sekunden; rechne(); }   // die Gestirne wandern langsam weiter

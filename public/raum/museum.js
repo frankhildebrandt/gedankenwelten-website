@@ -14,7 +14,8 @@
  * Bau: Nur der Saal, in dem man steht, ist „echt“. Hinter jeder Tür hängt der Nachbarsaal,
  * gezeichnet nur durch die Türöffnung (Stencil-Portal) — darum dürfen sich die Nachbarsäle
  * räumlich überlagern, ohne sich zu sehen. Geht man durch die Tür, wird der Nachbar zum Saal,
- * und hinter seinen Türen entstehen die nächsten. Die Räume sind innen größer als außen.
+ * und der sichtbare Saal dahinter rückt mit. Zwei ineinander liegende Bögen teilen sich
+ * den Stencil-Puffer. Die Räume sind innen größer als außen.
  *
  * Der Eingang ins Museum ist immer ein zufälliger Saal.
  * Osterei: Doppelklick aufs Banner einer Note (/raum-tor.js) → /raum/?von=/Pfad → man steht in der Note und tritt
@@ -45,7 +46,7 @@ const AUGE = 1.65;
 const BILD_A = 2.4;           // Bildformat (Banner 1200×500)
 const RAHMEN = 0.09;
 const RAND = 0.45;            // wie nah man an die Wand darf
-const TEMPO = 2.4, TEMPO_SCHNELL = 4.8;
+const TEMPO_SCHNELL = 4.8;
 
 /* Raumtypen. Wände: Name → [Abstand Mitte–Wand, Drehung θ, Länge]; die Wand schaut in Richtung (sin θ, 0, cos θ).
    Wand-lokal: x läuft (vom Raum aus gesehen) nach rechts, z zeigt in den Raum. „h“ trägt das Bild der Note,
@@ -106,9 +107,15 @@ renderer.setSize(innerWidth, innerHeight);
 const ANISO = renderer.capabilities.getMaxAnisotropy();
 const scene = new THREE.Scene();
 scene.background = DUNKEL;
-/* Der Himmel: nur durch Oberlicht, Lichtband und Kuppelauge zu sehen (→ himmel.js, Bausteine aus slop3.js). */
-const { baueHimmel } = await import("./himmel.js" + new URL(import.meta.url).search);
-const himmel = baueHimmel(renderer);
+/* Der Himmel: nur durch Oberlicht, Lichtband und Kuppelauge zu sehen (→ himmel.ts, Bausteine aus slop3.js). */
+const version = new URL(import.meta.url).search;
+const {
+  baueHimmel, Boeden, Schritte, Blick, richtungen, Durchblick, portalId, tuerMaske,
+  fenster, ausschnitt, oberlicht, okulus, kalk, kassette,
+} = await import("./bau/technik.js" + version);
+const himmel = baueHimmel();
+const boeden = new Boeden(ANISO, version, himmel.uniforms.uSonne.value);
+addEventListener("pagehide", (ev) => { if (!ev.persisted) boeden.dispose(); });
 scene.add(himmel.mesh);
 /* Hochkant (Telefon) braucht ein weiteres Blickfeld, sonst sieht man vom Saal nur ein Bild. */
 const blickfeld = () => innerWidth / innerHeight < 1 ? 78 : 64;
@@ -260,53 +267,56 @@ const ECKSCHATTEN = leinwand(128, 4, (g, w, h) => {
   v.addColorStop(0, "rgba(20,14,8,.3)"); v.addColorStop(1, "rgba(20,14,8,0)");
   g.fillStyle = v; g.fillRect(0, 0, w, h);
 });
-const DECKE = leinwand(1024, 1024, (g, w, h) => {
-  g.fillStyle = "#e4ded3"; g.fillRect(0, 0, w, h);
-  const a = w * .17, b = w - 2 * a;
-  // das Oberlicht: klares Glas zwischen schlanken Sprossen, darüber der Himmel (himmel.js)
-  g.fillStyle = "#c9c0b1"; g.fillRect(a - 14, a - 14, b + 28, b + 28);
-  // Kassetten im Rand
-  g.strokeStyle = "rgba(120,108,92,.18)"; g.lineWidth = 2;
-  for (let k = 0; k < 6; k++) {
-    const p = k * w / 6;
-    g.strokeRect(p + 10, 10, w / 6 - 20, a - 34); g.strokeRect(p + 10, h - a + 24, w / 6 - 20, a - 34);
-  }
-  koerner(g, w, h, 12000, .04);
-  g.clearRect(a, a, b, b);
-  g.strokeStyle = "#b3a994"; g.lineWidth = 6;
-  for (let k = 1; k < 8; k++) {
-    const p = a + b * k / 8;
-    g.beginPath(); g.moveTo(p, a); g.lineTo(p, a + b); g.stroke();
-    g.beginPath(); g.moveTo(a, p); g.lineTo(a + b, p); g.stroke();
-  }
-});
-DECKE.channel = 1;
-const LICHTBAND = leinwand(512, 1365, (g, w, h) => {
-  g.fillStyle = "#e4ded3"; g.fillRect(0, 0, w, h);
-  const x0 = w * .22, x1 = w * .78, y0 = h * .07, y1 = h * .93;
-  g.fillStyle = "#c9c0b1"; g.fillRect(x0 - 10, y0 - 10, x1 - x0 + 20, y1 - y0 + 20);
-  koerner(g, w, h, 9000, .04);
-  g.clearRect(x0, y0, x1 - x0, y1 - y0);   // das Lichtband: offen zum Himmel
-  g.strokeStyle = "#b3a994"; g.lineWidth = 6;
-  for (let k = 1; k < 4; k++) { const x = x0 + (x1 - x0) * k / 4; g.beginPath(); g.moveTo(x, y0); g.lineTo(x, y1); g.stroke(); }
-  for (let k = 1; k < 21; k++) { const y = y0 + (y1 - y0) * k / 21; g.beginPath(); g.moveTo(x0, y); g.lineTo(x1, y); g.stroke(); }
-});
-LICHTBAND.channel = 1;
+/** The grid in the cutout is sampled only by the floor reflection. */
+function deckenTextur(typ, w, h) {
+  const { breite, laenge, felder, boegen } = fenster[typ.decke];
+  const dx = w * breite / typ.waende.h[2], dy = h * laenge / typ.waende.l[2];
+  const x = (w - dx) / 2, y = (h - dy) / 2;
+  const map = leinwand(w, h, (g) => {
+    g.fillStyle = "#e4ded3"; g.fillRect(0, 0, w, h);
+
+    for (let i = 0; i < felder; i++) {
+      const px = x + dx * i / felder;
+      kassette(g, px + 8, 12, dx / felder - 16, y - 54);
+      kassette(g, px + 8, h - y + 42, dx / felder - 16, y - 54);
+    }
+    for (let i = 0; i < boegen; i++) {
+      const py = y + dy * i / boegen;
+      kassette(g, 12, py + 8, x - 54, dy / boegen - 16);
+      kassette(g, w - x + 42, py + 8, x - 54, dy / boegen - 16);
+    }
+    g.shadowColor = "rgba(55,39,23,.46)"; g.shadowBlur = 24;
+    g.fillStyle = "#a79886"; g.fillRect(x - 20, y - 20, dx + 40, dy + 40);
+    g.shadowBlur = 0;
+    kalk(g, w, h);
+    g.clearRect(x, y, dx, dy);
+    g.fillStyle = "#73604b";
+    for (let i = 1; i < felder; i++) g.fillRect(x + i * dx / felder - 2, y, 4, dy);
+    for (let i = 1; i < boegen; i++) g.fillRect(x, y + i * dy / boegen - 2, dx, 4);
+  });
+  map.channel = 1;
+  return map;
+}
+const DECKE = deckenTextur(TYPEN.saal, 1024, 1024);
+const LICHTBAND = deckenTextur(TYPEN.galerie, 512, 1365);
 const STUCK = leinwand(512, 512, (g, w, h) => {   // Kabinettdecke: Putz, Profilrahmen, Rosette
   const v = g.createRadialGradient(w / 2, h / 2, 10, w / 2, h / 2, w * .7);
   v.addColorStop(0, "#f1ece3"); v.addColorStop(1, "#d6cfc2");
   g.fillStyle = v; g.fillRect(0, 0, w, h);
-  g.strokeStyle = "rgba(120,108,92,.35)"; g.lineWidth = 3;
+  g.shadowColor = "#77624b88"; g.shadowBlur = 4; g.shadowOffsetY = 2;
+  g.strokeStyle = "#fff7e6"; g.lineWidth = 5;
   g.strokeRect(w * .1, h * .1, w * .8, h * .8); g.strokeRect(w * .13, h * .13, w * .74, h * .74);
-  for (const r of [70, 54, 40, 18]) { g.beginPath(); g.arc(w / 2, h / 2, r, 0, 2 * Math.PI); g.stroke(); }
+  g.strokeStyle = "#b2996b"; g.lineWidth = 2;
+  for (const r of [78, 70, 54, 40, 18]) { g.beginPath(); g.arc(w / 2, h / 2, r, 0, 2 * Math.PI); g.stroke(); }
   for (let k = 0; k < 16; k++) {
     const a = k * Math.PI / 8; g.beginPath();
     g.ellipse(w / 2 + Math.cos(a) * 47, h / 2 + Math.sin(a) * 47, 9, 4, a, 0, 2 * Math.PI); g.stroke();
   }
-  koerner(g, w, h, 6000, .04);
+  g.shadowColor = "transparent";
+  kalk(g, w, h);
 });
 STUCK.channel = 1;
-const KUPPEL = leinwand(1024, 512, (g, w, h) => {   // u läuft rundum, oben (Zeile 0) ist der Scheitel
+const KUPPEL = leinwand(1536, 768, (g, w, h) => {   // u läuft rundum, oben (Zeile 0) ist der Scheitel
   const v = g.createLinearGradient(0, 0, 0, h);
   v.addColorStop(0, "#fffdf8"); v.addColorStop(.18, "#f2ece2"); v.addColorStop(1, "#d3cbbd");
   g.fillStyle = v; g.fillRect(0, 0, w, h);
@@ -315,38 +325,13 @@ const KUPPEL = leinwand(1024, 512, (g, w, h) => {   // u läuft rundum, oben (Ze
     const ya = h * (.24 + r * .15), yb = ya + h * .11;
     for (let c = 0; c < spalten; c++) {
       const xa = c * w / spalten + 6, xb = (c + 1) * w / spalten - 6;
-      g.fillStyle = "rgba(90,78,62,.16)"; g.fillRect(xa, ya, xb - xa, yb - ya);
-      g.fillStyle = "rgba(255,255,255,.35)"; g.fillRect(xa, yb - 3, xb - xa, 3);
-      g.fillStyle = "rgba(60,50,38,.18)"; g.fillRect(xa, ya, xb - xa, 3);
+      kassette(g, xa, ya, xb - xa, yb - ya);
     }
   }
   g.fillStyle = "rgba(150,138,118,.6)"; g.fillRect(0, h * .1, w, 4);
-  koerner(g, w, h, 8000, .03);
+  kalk(g, w, h);
   g.clearRect(0, 0, w, h * .1);   // das Auge der Kuppel: offen zum Himmel
 });
-const PARKETT = leinwand(1024, 1024, (g, w, h) => {
-  const reihen = 20, rb = w / reihen;
-  for (let r = 0; r < reihen; r++) {
-    let y = -Math.random() * h;
-    while (y < h) {
-      const L = h * (.27 + Math.random() * .4);
-      const c = new THREE.Color().setHSL(.068 + Math.random() * .02, .36 + Math.random() * .14, .27 + Math.random() * .09, THREE.SRGBColorSpace);
-      for (const dy of [0, h]) {   // nahtlos über den Rand
-        const x = r * rb, yy = y + dy - (y + L > h ? h : 0);
-        g.fillStyle = "#" + c.getHexString(); g.fillRect(x, yy, rb, L);
-        for (let s = 0; s < 7; s++) {   // Maserung
-          g.fillStyle = `rgba(${Math.random() < .5 ? "40,22,10" : "255,230,190"},${.05 + Math.random() * .06})`;
-          g.fillRect(x + Math.random() * rb, yy, 1 + Math.random() * 2, L);
-        }
-        g.fillStyle = "rgba(14,7,2,.6)"; g.fillRect(x, yy, rb, 1.5); g.fillRect(x, yy, 1.5, L);
-      }
-      y += L;
-    }
-  }
-  koerner(g, w, h, 20000, .05);
-});
-PARKETT.wrapS = PARKETT.wrapT = THREE.RepeatWrapping;
-PARKETT.repeat.set(1 / 3, 1 / 3);   // Böden tragen UV in Metern
 const BODEN_AO = leinwand(256, 256, (g, w, h) => {
   g.fillStyle = "#fff"; g.fillRect(0, 0, w, h);
   const r = 18;
@@ -361,36 +346,11 @@ const BODEN_AO = leinwand(256, 256, (g, w, h) => {
 });
 BODEN_AO.colorSpace = THREE.NoColorSpace;
 BODEN_AO.channel = 1;
-const STEIN = leinwand(1024, 1024, (g, w, h) => {   // Rotunde: Marmorplatten im Wechsel, 4 × 4 m
-  const n = 4, q = w / n;
-  for (let a = 0; a < n; a++) for (let b = 0; b < n; b++) {
-    const hell = (a + b) % 2 === 0, c = new THREE.Color(hell ? "#d9d2c5" : "#a99f90").offsetHSL(0, 0, (Math.random() - .5) * .03);
-    g.fillStyle = "#" + c.getHexString(); g.fillRect(a * q, b * q, q, q);
-    g.save(); g.beginPath(); g.rect(a * q, b * q, q, q); g.clip();
-    for (let k = 0; k < 5; k++) {   // Adern
-      g.strokeStyle = `rgba(${hell ? "120,108,96" : "70,62,52"},${.08 + Math.random() * .12})`; g.lineWidth = .6 + Math.random() * 1.6;
-      g.beginPath(); g.moveTo(a * q + Math.random() * q, b * q);
-      g.bezierCurveTo(a * q + Math.random() * q, b * q + q * .3, a * q + Math.random() * q, b * q + q * .7, a * q + Math.random() * q, b * q + q);
-      g.stroke();
-    }
-    g.restore();
-    g.fillStyle = "rgba(40,32,24,.45)"; g.fillRect(a * q, b * q, q, 1.5); g.fillRect(a * q, b * q, 1.5, q);
-  }
-  koerner(g, w, h, 14000, .04);
-});
-STEIN.wrapS = STEIN.wrapT = THREE.RepeatWrapping;
-STEIN.repeat.set(1 / 4, 1 / 4);
 const GLANZ = leinwand(256, 256, (g, w, h) => {
   const v = g.createRadialGradient(w / 2, h * .42, 4, w / 2, h / 2, w / 2);
   v.addColorStop(0, "rgba(255,238,210,1)"); v.addColorStop(.45, "rgba(255,230,195,.45)"); v.addColorStop(1, "rgba(255,225,190,0)");
   g.fillStyle = v; g.fillRect(0, 0, w, h);
 });
-const DURCHBLICK = leinwand(64, 256, (g, w, h) => {   // Licht aus dem übernächsten Saal
-  const v = g.createLinearGradient(0, 0, 0, h);
-  v.addColorStop(0, "#f4eee4"); v.addColorStop(.7, "#cfc5b6"); v.addColorStop(1, "#8f8370");
-  g.fillStyle = v; g.fillRect(0, 0, w, h);
-});
-
 /* Das Wandschild: Rubrik, Titel, Datum — klein, wie in jeder Galerie. */
 const SCHILD_B = .58, SCHILD_H = .36;
 function datumText(d) {
@@ -487,7 +447,7 @@ function grundriss(typ) {
 /* Boden oder Decke: uv in Metern (Muster), uv1 auf die Fläche normiert (Licht, Schatten). */
 function flaeche(pts, oben, loch) {
   const f = new THREE.Shape(pts.map(([x, z]) => new THREE.Vector2(x, oben ? z : -z)));
-  if (loch) { const l = new THREE.Path(); l.absarc(0, 0, loch, 0, 2 * Math.PI, true); f.holes.push(l); }
+  if (loch) f.holes.push(loch);
   const geo = new THREE.ShapeGeometry(f, 48);
   const uv = geo.attributes.uv, n = uv.count, xs = pts.map((p) => p[0]), zs = pts.map((p) => p[1]);
   const x0 = Math.min(...xs), x1 = Math.max(...xs), z0 = Math.min(...zs), z1 = Math.max(...zs);
@@ -518,9 +478,13 @@ function raumForm(name) {
   if (raumFormen.has(name)) return raumFormen.get(name);
   const typ = TYPEN[name], pts = grundriss(typ), kuppel = typ.decke === "kuppel";
   const r = kuppel ? typ.waende.h[0] - .4 : 0;
+  const glas = fenster[typ.decke];
+  const loch = kuppel ? new THREE.Path().absarc(0, 0, r, 0, 2 * Math.PI, true) : glas && ausschnitt(glas);
+  const profile = kuppel ? okulus(r) : glas && oberlicht(glas);
   const f = {
+    profile: profile?.translate(0, typ.H, 0),
     boden: flaeche(pts, false),
-    decke: flaeche(pts, true, r || undefined).translate(0, typ.H, 0),
+    decke: flaeche(pts, true, loch).translate(0, typ.H, 0),
     kuppel: kuppel ? new THREE.SphereGeometry(r, 64, 20, 0, 2 * Math.PI, 0, Math.PI / 2).translate(0, typ.H, 0) : null,
   };
   raumFormen.set(name, f);
@@ -633,19 +597,16 @@ function baueSaal(i, von) {
   const stuckMat = mat(new THREE.MeshLambertMaterial({ color: 0xe9e3d8 }));
   const rahmenMat = mat(new THREE.MeshLambertMaterial({ color: 0x3a3029 }));
   const glanzMat = mat(new THREE.MeshBasicMaterial({ map: GLANZ, transparent: true, blending: THREE.AdditiveBlending, depthWrite: false, opacity: .2 }));
-  const durchMat = mat(new THREE.MeshBasicMaterial({ map: DURCHBLICK }));
   const steinMat = mat(new THREE.MeshLambertMaterial({ color: 0x9a9084 }));
   const goldMat = mat(new THREE.MeshLambertMaterial({ color: 0xc29a52, emissive: 0x3a2a10 }));
 
   const formen = raumForm(typName);
-  const boden = new THREE.Mesh(formen.boden, mat(new THREE.MeshBasicMaterial({ map: typ.boden === "stein" ? STEIN : PARKETT, aoMap: BODEN_AO, aoMapIntensity: 1 })));
-  boden.userData.boden = true;
   const deckenMap = { licht: DECKE, lichtband: LICHTBAND, stuck: STUCK }[typ.decke];
-  const glasOffen = deckenMap === DECKE || deckenMap === LICHTBAND ? .5 : 0;   // Glas ausgeschnitten: dort zeichnet himmel.js
-  const decke = new THREE.Mesh(formen.decke, mat(deckenMap ? new THREE.MeshBasicMaterial({ map: deckenMap, alphaTest: glasOffen }) : new THREE.MeshBasicMaterial({ color: 0xdcd5c9 })));
-  g.add(boden, decke);
+  const decke = mat(new THREE.MeshBasicMaterial(deckenMap ? { map: deckenMap } : { color: 0xdcd5c9 }));
+  g.add(new THREE.Mesh(formen.decke, decke));
+  if (formen.profile) g.add(new THREE.Mesh(formen.profile, mat(new THREE.MeshBasicMaterial({ vertexColors: true }))));
   if (formen.kuppel) g.add(new THREE.Mesh(formen.kuppel, mat(new THREE.MeshBasicMaterial({ map: KUPPEL, side: THREE.BackSide, alphaTest: .5 }))));
-  saal.klickbar.push(boden);
+
   const schattenMat = mat(new THREE.MeshBasicMaterial({ map: ECKSCHATTEN, transparent: true, depthWrite: false, opacity: Object.keys(typ.waende).length === 8 ? .45 : 1 }));
 
   const waende = {};
@@ -684,6 +645,12 @@ function baueSaal(i, von) {
     return bild;
   };
   saal.haupt = bildAn("h", i, "haupt", 0, typ.haupt[0], typ.haupt[1]);
+  const boden = new THREE.Mesh(formen.boden, mat(boeden.material(
+    typ, wandMat.map, deckenMap ?? KUPPEL, BODEN_AO, saal.haupt.mesh, such.get("raytracing") !== "aus",
+  )));
+  boden.userData.boden = true;
+  g.add(boden);
+  saal.klickbar.push(boden);
   for (const { ziel, platz: [x, y, b] } of p.portraets) bildAn("h", ziel, "portraet", x, y, b, false);
   const satz = raetsel[K[i].u];
   if (satz) {
@@ -721,7 +688,8 @@ function baueSaal(i, von) {
       stencilWrite: true, stencilRef: 1, stencilFunc: THREE.AlwaysStencilFunc, stencilZPass: THREE.ReplaceStencilOp,
     }));
     portal.position.set(t.o, 0, -T + .001); portal.renderOrder = 1;
-    const durch = new THREE.Mesh(TUERFLAECHE, durchMat);
+    const fern = boeden.fernblick(TYPEN[typVon(t.ziel)], WANDFARBE[K[t.ziel].r] ?? "#6b655c");
+    const durch = new THREE.Mesh(TUERFLAECHE, mat(fern));
     durch.position.set(t.o, 0, -T + .002);
     const schwelle = new THREE.Mesh(SCHWELLE, steinMat); schwelle.position.set(t.o, .004, -T / 2);
     o.add(portal, durch, schwelle);
@@ -783,29 +751,77 @@ function entsorgeSaal(saal) {
   saal.g.traverse((o) => { if (o.userData.eigen) o.geometry.dispose(); });
   saele.delete(saal);
 }
-/* Die Rolle eines Saals: „jetzt“ (man steht drin) oder Nachbar k (nur durch Tür k zu sehen). */
-function rolle(saal, k, zuruecktuer) {
-  saal.rolle = k;
-  const jetzt = k === 0;
+/** Draw each layer after its parent arches. Never stamp a second arch outside its parent. */
+function rolle(saal, id, zuruecktuer) {
+  saal.rolle = id;
+  saal.g.visible = true;
+  const tiefe = id === 0 ? 0 : id <= tuerMaske ? 1 : 2;
   for (const m of saal.mats) {
-    m.stencilWrite = !jetzt; m.stencilRef = k;
+    m.stencilWrite = tiefe > 0;
+    m.stencilRef = id;
     m.stencilFunc = THREE.EqualStencilFunc;
+    m.stencilFuncMask = tiefe === 1 ? tuerMaske : 0xff;
     m.stencilFail = m.stencilZFail = m.stencilZPass = THREE.KeepStencilOp;
   }
-  saal.g.traverse((o) => { if (o.isMesh && o.renderOrder !== 1) o.renderOrder = jetzt ? 0 : 2; });
+  saal.g.traverse((o) => { if (o.isMesh) o.renderOrder = 2 * tiefe; });
   for (const t of saal.tueren) {
-    t.portal.visible = jetzt;
-    t.portal.material.stencilRef = t.k;
-    t.durch.visible = !jetzt && t !== zuruecktuer;
+    const m = t.portal.material;
+    t.portal.visible = tiefe < 2 && t !== zuruecktuer;
+    t.portal.renderOrder = 2 * tiefe + 1;
+    m.stencilRef = tiefe === 0 ? t.k : portalId(id, t.k);
+    m.stencilFunc = tiefe === 0 ? THREE.AlwaysStencilFunc : THREE.EqualStencilFunc;
+    m.stencilFuncMask = tuerMaske;
+    t.durch.visible = tiefe === 2 && t !== zuruecktuer;
   }
   for (const b of saal.bilder) {
-    if (jetzt) bildStufe(b, b.art === "haupt" ? "voll" : "mittel", b.art === "haupt" ? 0 : 1);
-    else if (b.art === "haupt") bildStufe(b, "mittel", 2);
+    if (tiefe === 0) bildStufe(b, b.art === "haupt" ? "voll" : "mittel", b.art === "haupt" ? 0 : 1);
+    else if (tiefe === 1 && b.art === "haupt") bildStufe(b, "mittel", 2);
   }
 }
 
 let jetzt = null;
-const nachbarn = new Map();   // Tür-Nr. k → { saal, M }
+const nachbarn = new Map();
+const ausblicke = new Map();
+const durchblick = new Durchblick(DW, T);
+
+/** Align the return arch to the outgoing arch, including the parent's rotation. */
+function anschliessen(von, tuer, saal, id) {
+  const zurueck = saal.tueren.find((t) => t.ziel === von.i);
+  const M = saal.g.matrix;
+  M.multiplyMatrices(von.g.matrix, tuer.F).multiply(ROT_Y).multiply(zurueck.Finv);
+  saal.g.updateMatrixWorld(true);
+  rolle(saal, id, zurueck);
+  return { saal, M, tuer, zurueck };
+}
+
+/** Keep briefly occluded rooms warm while turning, but never build an entire second ring. */
+function durchblicke(zeit) {
+  durchblick.aktualisieren(camera);
+  for (const { saal, tuer, zurueck } of nachbarn.values()) {
+    const sichtbar = durchblick.aussen(camera, tuer.portal, tuer.Finv);
+    saal.g.visible = sichtbar;
+    for (const t of saal.tueren) {
+      if (t === zurueck) continue;
+      let blick = ausblicke.get(t);
+      if (sichtbar && durchblick.innen(t.portal, tuer.Finv)) {
+        if (!blick) {
+          const ziel = baueSaal(t.ziel, saal.i);
+          blick = anschliessen(saal, t, ziel, portalId(tuer.k, t.k));
+          ausblicke.set(t, blick);
+        }
+        blick.zuletzt = zeit;
+        blick.saal.g.visible = true;
+      } else if (blick) {
+        blick.saal.g.visible = false;
+        if (zeit - blick.zuletzt > 1500) {
+          entsorgeSaal(blick.saal);
+          ausblicke.delete(t);
+        }
+      }
+    }
+  }
+}
+
 function richteEin(saal, alt) {
   // saal wird zum Saal, in dem man steht; hinter seinen Türen hängen die Nachbarn.
   jetzt = saal;
@@ -816,17 +832,24 @@ function richteEin(saal, alt) {
   }
   saal.g.matrix.identity(); saal.g.updateMatrixWorld(true);
   rolle(saal, 0);
+  const vorher = [...nachbarn.values()];
   nachbarn.clear();
   const bleiben = new Set([saal]);
   for (const t of saal.tueren) {
-    const nb = alt && t.ziel === alt.i ? alt : baueSaal(t.ziel, saal.i);
-    const zurueck = nb.tueren.find((x) => x.ziel === saal.i);
-    if (!zurueck) { if (nb !== alt) entsorgeSaal(nb); continue; }
-    const M = new M4().multiplyMatrices(t.F, ROT_Y).multiply(zurueck.Finv);
-    nb.g.matrix.copy(M); nb.g.updateMatrixWorld(true);
-    rolle(nb, t.k, zurueck);
-    nachbarn.set(t.k, { saal: nb, M });
+    const nb = alt && t.ziel === alt.i ? alt : ausblicke.get(t)?.saal ?? baueSaal(t.ziel, saal.i);
+    nachbarn.set(t.k, anschliessen(saal, t, nb, t.k));
     bleiben.add(nb);
+  }
+  ausblicke.clear();
+  if (alt) {
+    const rueckweg = saal.tueren.find((t) => t.ziel === alt.i);
+    for (const { saal: nebenraum, tuer } of vorher) {
+      if (nebenraum === saal) continue;
+      const blick = anschliessen(alt, tuer, nebenraum, portalId(rueckweg.k, tuer.k));
+      blick.zuletzt = performance.now();
+      ausblicke.set(tuer, blick);
+      bleiben.add(nebenraum);
+    }
   }
   for (const s of [...saele]) if (!bleiben.has(s)) entsorgeSaal(s);
 }
@@ -865,7 +888,10 @@ function eingrenzen(p) {
   for (const t of jetzt.tueren) {
     _l.copy(p).applyMatrix4(t.Finv);
     if (_l.z > -T / 2 - .5 && Math.abs(_l.x) < DW / 2 - .4) {
-      if (_l.z > 0) { durchgehen(t); return eingrenzen(p); }
+      if (_l.z > 0) {
+        if (!nachbarn.has(t.k)) return innen(p);
+        durchgehen(t); return eingrenzen(p);
+      }
       if (_l.z > -T / 2 - .45) { _l.x = clamp(_l.x, -(DW / 2 - .4), DW / 2 - .4); p.copy(_l.applyMatrix4(t.F)); }
       return;
     }
@@ -889,12 +915,14 @@ let gang = null;   // ein Weg, der von selbst gegangen wird
 const seil = (k) => (1 - Math.cos(Math.PI * k)) / 2;   // sacht los, in der Mitte am schnellsten, sacht zur Ruhe
 function winkel(a, b, k) { let d = ((b - a + Math.PI) % (2 * Math.PI) + 2 * Math.PI) % (2 * Math.PI) - Math.PI; return a + d * k; }
 function geheZu(punkt) {
+  anhalten();
   const p = punkt.clone(); p.y = AUGE;
   innen(p);
   const kurve = new THREE.LineCurve3(flug.pos.clone(), p);
   gang = { kurve, ms: clamp(kurve.getLength() / 1.5 * 1000, 900, 6500), t: 0, bezug: new M4() };
 }
 function geheDurch(t) {
+  anhalten();
   const vor = new V(0, AUGE, -T / 2 - 1.7).applyMatrix4(t.F);
   const drin = new V(0, AUGE, T / 2 + 3.4).applyMatrix4(t.F);
   // erst in einem weichen Bogen vor die Tür, dann gerade hindurch
@@ -912,7 +940,7 @@ function gehen(dt) {
   const k = Math.min(1, gang.t / gang.ms);
   const p = gang.kurve.getPoint(seil(k)).applyMatrix4(gang.bezug);
   flug.pos.copy(p);
-  if (gang.richtung) {
+  if (gang.richtung && !blick.aktiv) {
     const d = gang.richtung.clone().transformDirection(gang.bezug);
     const y0 = gang.y0 + Math.atan2(gang.bezug.elements[8], gang.bezug.elements[10]);   // Drehung des Bezugs mitnehmen
     const u = seil(Math.min(1, k / .55));
@@ -923,25 +951,33 @@ function gehen(dt) {
 }
 
 const tasten = new Set();
-const BEWEGUNG = { KeyW: "v", ArrowUp: "v", KeyS: "z", ArrowDown: "z", KeyA: "l", ArrowLeft: "l", KeyD: "r", ArrowRight: "r" };
+const schritte = new Schritte();
+function anhalten() {
+  tasten.clear();
+  schritte.stop();
+  flug.vel.set(0, 0, 0);
+  gang = null;
+  druck = null;
+  markiere(null);
+}
 function steuern(dt) {
-  const f = new V(-Math.sin(flug.yaw), 0, -Math.cos(flug.yaw)), r = new V(-f.z, 0, f.x);
-  const w = new V();
-  for (const c of tasten) {
-    const b = BEWEGUNG[c];
-    if (b === "v") w.add(f); if (b === "z") w.sub(f);
-    if (b === "l") w.sub(r); if (b === "r") w.add(r);
-  }
-  if (w.lengthSq()) { gang = null; w.normalize().multiplyScalar(tasten.has("ShiftLeft") || tasten.has("ShiftRight") ? TEMPO_SCHNELL : TEMPO); }
-  flug.vel.lerp(w, 1 - Math.exp(-dt * (w.lengthSq() ? 5 : 3.2)));
   if (gang) gehen(dt);
-  else flug.pos.addScaledVector(flug.vel, dt);
+  else {
+    const { vor, rechts } = schritte.schritt(tasten, dt);
+    const sin = Math.sin(flug.yaw), cos = Math.cos(flug.yaw);
+    flug.pos.x += (rechts * cos - vor * sin) * dt;
+    flug.pos.z -= (vor * cos + rechts * sin) * dt;
+    flug.vel.multiplyScalar(Math.exp(-dt * 3.2));
+    flug.pos.addScaledVector(flug.vel, dt);
+  }
   eingrenzen(flug.pos);
 }
 
 /* ══ Zuwenden, Eintauchen, Auftauchen (aus dem Gedankenraum) ═════════════ */
 const setze = (z) => {
   zustand = z; seitWann = performance.now();
+  blick.erlauben(z === "reise");
+  if (z !== "reise") anhalten();
   ausgangEl.classList.toggle("da", z === "reise" || z === "zu" || z === "sitzt");   // der Ausgang nur, solange man im Saal steht
 };
 const tweens = [];
@@ -963,6 +999,8 @@ const dimm = {
 const saaltextEl = document.getElementById("saaltext");
 let saaltextOffen = false;
 function zeigeSaaltext(i) {
+  blick.erlauben(false);
+  anhalten();
   const k = K[i], s = schilder[k.u] ?? {}, esc = (t) => String(t ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" }[c]));
   saaltextEl.innerHTML = `<div class="rubrik"><i style="background:${FARBE[k.r] ?? "#999"}"></i>${esc(RUBRIKNAME[k.r] ?? k.r)}</div>`
     + `<h2>${esc(k.t)}</h2>` + (s.d ? `<div class="datum">${esc(datumText(s.d))}</div>` : "")
@@ -975,6 +1013,7 @@ function zeigeSaaltext(i) {
 function schliesseSaaltext() {
   if (!saaltextOffen) return false;
   saaltextEl.classList.remove("da"); saaltextOffen = false;
+  blick.erlauben(zustand === "reise");
   return true;
 }
 
@@ -1055,7 +1094,6 @@ function spruchScharf() {
 async function setzen(bank) {
   if (zustand !== "reise") return;
   setze("setzen");
-  gang = null; flug.vel.set(0, 0, 0); tasten.clear();
   schliesseSaaltext();
   hinweis.style.opacity = 0;
   jetzt.leder?.emissive.setHex(0);
@@ -1092,7 +1130,6 @@ async function aufstehen() {
 async function zuwenden(bild) {
   if (zustand !== "reise") return;
   setze("hin");
-  gang = null; flug.vel.set(0, 0, 0);
   const i = bild.i;
   const startTex = bild.mesh.material.map ? bild.mesh.material.map.clone() : null;
   if (startTex) startTex.needsUpdate = true;
@@ -1389,8 +1426,17 @@ setTimeout(() => (hinweis.style.opacity = 0), 20000);
 if (VON) hinweis.style.display = "none";
 
 let druck = null;
-canvas.addEventListener("pointerdown", (ev) => { druck = { weg: 0, typ: ev.pointerType, x: ev.clientX, y: ev.clientY }; canvas.setPointerCapture?.(ev.pointerId); });
+const blick = new Blick(canvas, document.getElementById("maus"), flug, anhalten);
+canvas.addEventListener("pointercancel", () => { druck = null; });
+canvas.addEventListener("mousedown", (ev) => {
+  if (blick.aktiv && ev.button === 0) auswaehlen(innerWidth / 2, innerHeight / 2);
+});
+canvas.addEventListener("pointerdown", (ev) => {
+  if (blick.aktiv) return;
+  druck = { weg: 0, typ: ev.pointerType, x: ev.clientX, y: ev.clientY }; canvas.setPointerCapture?.(ev.pointerId);
+});
 addEventListener("pointermove", (ev) => {
+  if (blick.aktiv) return;
   if (druck && ev.buttons) {
     if (zustand === "reise" || zustand === "sitzt") {
       const s = ev.pointerType === "mouse" ? .0034 : .0052;
@@ -1404,9 +1450,12 @@ addEventListener("pointermove", (ev) => {
 });
 canvas.addEventListener("pointerup", (ev) => {
   const d = druck; druck = null;
-  if (!d || d.weg > 8) return;
+  if (!d || d.weg > 8 || blick.aktiv) return;
+  auswaehlen(ev.clientX, ev.clientY);
+});
+function auswaehlen(x, y) {
   ruhe();
-  const z = ziel(ev.clientX, ev.clientY);
+  const z = ziel(x, y);
   if (zustand === "reise") {
     if (schliesseSaaltext() && z?.art !== "schild") return;   // der erste Tipp schließt nur den Saaltext
     if (!z) return;
@@ -1414,16 +1463,17 @@ canvas.addEventListener("pointerup", (ev) => {
     else if (z.art === "bild") zuwenden(z.bild);
     else if (z.art === "tuer") geheDurch(z.tuer);
     else if (z.art === "bank") setzen(z.bank);
-    else if (z.art === "boden") geheZu(z.punkt);
+    else if (z.art === "boden" && !blick.aktiv) geheZu(z.punkt);
   } else if (zustand === "zu") {
     if (z?.art === "fokus") eintauchen(); else abwenden();
   } else if (zustand === "sitzt") aufstehen();
-});
+}
 addEventListener("wheel", (ev) => {
   ev.preventDefault();
   if (zustand === "zu") { if (performance.now() - seitWann > 700 && Math.abs(ev.deltaY) + Math.abs(ev.deltaX) > 4) abwenden(); return; }
   if (zustand === "sitzt") { if (performance.now() - seitWann > 700 && Math.abs(ev.deltaY) + Math.abs(ev.deltaX) > 4) aufstehen(); return; }
   if (zustand !== "reise") return;
+  if (blick.aktiv) return;
   ruhe(); gang = null;
   const f = new V(-Math.sin(flug.yaw), 0, -Math.cos(flug.yaw)), k = ev.deltaMode === 1 ? 16 : 1;
   if (ev.ctrlKey) flug.vel.addScaledVector(f, -ev.deltaY * k * .04);
@@ -1434,21 +1484,30 @@ addEventListener("wheel", (ev) => {
   const v = flug.vel.length(); if (v > TEMPO_SCHNELL) flug.vel.multiplyScalar(TEMPO_SCHNELL / v);
 }, { passive: false });
 addEventListener("keydown", (ev) => {
-  if (ev.target !== document.body && ev.target !== canvas) return;
+  if ((ev.target !== document.body && ev.target !== canvas) || ev.metaKey || ev.ctrlKey || ev.altKey) return;
+  if (ev.code === "KeyF" && !ev.repeat && zustand === "reise") {
+    schliesseSaaltext();
+    if (blick.aktiv) blick.loslassen(); else blick.fangen();
+    return;
+  }
+  if (ev.code === "Escape" && blick.aktiv) { blick.loslassen(); return; }
   ruhe();
   if (ev.code === "Escape" && schliesseSaaltext()) return;
-  if (BEWEGUNG[ev.code]) schliesseSaaltext();
+  if (richtungen.has(ev.code)) schliesseSaaltext();
   if (ev.code === "Escape") { if (zustand === "zu") abwenden(); else if (zustand === "sitzt") aufstehen(); else if (zustand === "note") auftauchen(); return; }
   if (ev.code === "Enter" && zustand === "zu") { eintauchen(); return; }
-  if (BEWEGUNG[ev.code] || ev.code.startsWith("Shift")) {
+  if (richtungen.has(ev.code) || ev.code.startsWith("Shift")) {
     ev.preventDefault();
-    tasten.add(ev.code);
-    if (zustand === "zu" && BEWEGUNG[ev.code]) abwenden();
-    if (zustand === "sitzt" && BEWEGUNG[ev.code]) aufstehen();
+    if (zustand === "reise") {
+      if (richtungen.has(ev.code)) { gang = null; flug.vel.set(0, 0, 0); }
+      tasten.add(ev.code);
+    }
+    if (zustand === "zu" && richtungen.has(ev.code)) abwenden();
+    if (zustand === "sitzt" && richtungen.has(ev.code)) aufstehen();
   }
 });
 addEventListener("keyup", (ev) => tasten.delete(ev.code));
-addEventListener("blur", () => tasten.clear());
+addEventListener("blur", anhalten);
 zurueckEl.addEventListener("click", auftauchen);
 /* Der Ausgang: zurück zur Note, durch deren Tor man kam, an die Stelle, an der man dort war.
    Wer ohne Tor kam (ein geteilter Link), geht zur Note des Saals, in dem er gerade steht. */
@@ -1470,7 +1529,7 @@ if (!VON) {
   flug.pos.copy(eingang(jetzt));
   camera.position.copy(flug.pos); camera.rotation.set(flug.pitch, flug.yaw, 0);
   requestAnimationFrame(() => (document.getElementById("schleier").style.opacity = 0));
-  ausgangEl.classList.add("da");
+  setze("reise");
 }
 
 const uhr = new THREE.Clock();
@@ -1501,6 +1560,7 @@ function takt() {
     const m = jetzt.spruch.material;
     m.opacity += (ziel - m.opacity) * (1 - Math.exp(-dt * 1.6));
   }
+  durchblicke(performance.now());
   himmel.takt(camera, performance.now() / 1000);
   renderer.render(scene, camera);
   if (seiteZeigen) css.render(cssScene, camera);
@@ -1516,9 +1576,9 @@ if (VON) {
     seiteEl.style.opacity = 0;
     const s = document.getElementById("schleier"); s.style.display = "";
     requestAnimationFrame(() => (s.style.opacity = 0));
-    ausgangEl.classList.add("da");
+    setze("reise");
   }
 }
 
 // Zum Prüfen von außen (Konsole).
-window.__museum = { himmel, zeigeSaaltext, flug, camera, K, get jetzt() { return jetzt; }, nachbarn, saele, zuwenden, abwenden, eintauchen, auftauchen, geheDurch, geheZu, durchgehen, ziel, setzen, aufstehen, get zustand() { return zustand; } };
+window.__museum = { himmel, zeigeSaaltext, flug, camera, K, get jetzt() { return jetzt; }, nachbarn, ausblicke, saele, zuwenden, abwenden, eintauchen, auftauchen, geheDurch, geheZu, durchgehen, ziel, setzen, aufstehen, get zustand() { return zustand; } };

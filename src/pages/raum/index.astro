@@ -61,6 +61,22 @@ import { BUILD, SITE } from "../../lib/site.mjs";
   #ausgang:hover { opacity: 1; transform: scale(1.08); }
   #zurueck:hover { transform: scale(1.08); }
 
+  #maus, #steuerhilfe {
+    position: fixed; top: 18px; right: 18px; z-index: 2; color: var(--hell);
+    border-radius: 2rem; border: 1px solid #f3eee654; padding: .7rem 1rem;
+    background: rgba(28,25,22,.72); font: 500 .8rem system-ui, sans-serif; backdrop-filter: blur(6px);
+  }
+  #maus { cursor: pointer; }
+  #maus:hover { background: #2b2621; }
+  #steuerhilfe, #zielpunkt, .fps #ausgang, .fps #maus { display: none; }
+  .fps #steuerhilfe, .fps #zielpunkt { display: block; pointer-events: none; }
+  .fps #hinweis { display: none; }
+  #zielpunkt {
+    position: fixed; top: 50%; left: 50%; transform: translate(-50%, -50%); z-index: 2;
+    width: 5px; height: 5px; border-radius: 50%; background: var(--hell); box-shadow: 0 0 3px 1px #2b2621;
+  }
+  @media (any-pointer: none), (pointer: coarse) { #maus { display: none; } }
+
   /* Der Saaltext: was das Wandschild neben dem großen Bild erzählt, wenn man es antippt. */
   #saaltext {
     position: fixed; left: 50%; bottom: max(28px, calc(env(safe-area-inset-bottom) + 16px)); z-index: 4;
@@ -84,7 +100,7 @@ import { BUILD, SITE } from "../../lib/site.mjs";
     position: fixed; left: 50%; bottom: max(16px, env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 2;
     font: 500 .68rem/1.9 ui-sans-serif, system-ui, sans-serif; letter-spacing: .16em; text-transform: uppercase;
     color: rgba(243,238,230,.7); transition: opacity 2s ease; pointer-events: none; text-align: center;
-    max-width: calc(100vw - 140px); width: max-content; padding: .45rem 1.1rem; border-radius: 999px;
+    box-sizing: border-box; max-width: calc(100vw - 148px); width: max-content; padding: .45rem 1.1rem; border-radius: 999px;
     background: rgba(28,25,22,.66); backdrop-filter: blur(6px);
   }
   #hinweis b { font-weight: 600; color: rgba(243,238,230,.9); }
@@ -118,7 +134,10 @@ import { BUILD, SITE } from "../../lib/site.mjs";
   </div>
   <a id="vorlesenZurueck" href="/">Zurück zu den Gedankenwelten</a>
   <script is:inline>try { const v = new URL(location.href).searchParams.get("von"); if (v && v.startsWith("/") && new URL(v, location.origin).origin === location.origin) { const a = document.getElementById("vorlesenZurueck"); a.href = v; a.textContent = "Zurück zur Note"; } } catch {}</script>
-  <canvas id="c" aria-hidden="true"></canvas>
+  <canvas id="c" tabindex="-1" aria-label="Gedankenraum"></canvas>
+  <button id="maus" type="button" hidden aria-keyshortcuts="F">Maus einfangen · F</button>
+  <div id="steuerhilfe">WASD gehen · Shift laufen · Klick auswählen · Esc Maus lösen</div>
+  <div id="zielpunkt" aria-hidden="true"></div>
   <div id="raetsel" aria-live="polite"></div>
   <div id="saaltext" role="dialog" aria-label="Saaltext"></div>
   <button id="zurueck" aria-label="Zurück ins Museum" title="Zurück ins Museum">
@@ -132,7 +151,7 @@ import { BUILD, SITE } from "../../lib/site.mjs";
     </svg>
   </button>
   <div id="hinweis" aria-hidden="true">
-    <b>Ziehen</b> schaut · <b>Boden</b> antippen geht hin · <b>Bild</b> antippen wendet es zu · <b>Bank</b> setzt dich · <b>Tür</b> führt weiter · <b>WASD</b>
+    <b>Ziehen</b> umsehen · <b>WASD</b> gehen · <b>Shift</b> laufen · <b>Klick</b> auf Boden, Bild, Bank oder Tür
   </div>
   <div id="schleier"></div>
   <script type="module" src={`/raum/museum.js?v=${BUILD}`} is:inline></script>

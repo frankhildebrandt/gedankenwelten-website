@@ -178,11 +178,12 @@ export function ladeIndex() {
           .map((m) => m[2].trim()),
       )];
       const bannerDatei = bannerEmbed ? bannerEmbed[1].split("/").pop().trim() : null;
-      const banner = bannerDatei ? `/assets/${encodeURIComponent(bannerDatei)}` : null;
+      const bildpfad = bannerDatei ? encodeURIComponent(bannerDatei).replaceAll("%2C", ",") : null;
+      const banner = bildpfad ? `/assets/${bildpfad}` : null;
       // Für Streifen und Kacheln reicht die verkleinerte Fassung —
       // `scripts/vorschau.mjs` legt sie an, neunzig Prozent leichter.
       const vorschau = bannerDatei && hatVorschau(bannerDatei)
-        ? `/vorschau/${encodeURIComponent(bannerDatei.replace(/\.[^.]+$/, ""))}.webp`
+        ? `/vorschau/${bildpfad.replace(/\.[^.]+$/, "")}.webp`
         : banner;
 
       /* Der `## Verbindungen`-Abschnitt trägt zu jedem Ziel einen Satz,

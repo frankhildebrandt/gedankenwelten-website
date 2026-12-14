@@ -7,7 +7,12 @@
     "dev": "astro dev --port 4321",
     "build": "astro build && node scripts/csp-nachtrag.mjs dist && pagefind --site dist",
     "preview": "astro preview",
-    "vorschau": "astro preview --port 4324"
+    "vorschau": "astro preview --port 4324",
+    "raum": "node scripts/raum.ts",
+    "prebuild": "npm run raum",
+    "predev": "npm run raum",
+    "check:raum": "tsc -p tsconfig.raum.json",
+    "test:raum": "node --test src/raum/*.test.ts"
   },
   "dependencies": {
     "@astrojs/markdown-remark": "^7.3.10",
@@ -18,6 +23,12 @@
     "unist-util-visit": "^5.2.0"
   },
   "devDependencies": {
-    "pagefind": "^1.6.0"
+    "@types/node": "^24.19.5",
+    "@types/three": "^0.170.0",
+    "esbuild": "^0.27.7",
+    "pagefind": "^1.6.0",
+    "sharp": "^0.35.6",
+    "slop3.js": "github:frankhildebrandt/slop3.js#28be5f552d7f2c8ce80b6c77047d86d4cca55cce",
+    "typescript": "~5.9.3"
   }
 }
